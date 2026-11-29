@@ -1,4 +1,4 @@
-"""Start coding workers for queued jobs and stop the ones that were cancelled or lost."""
+"""Start coding workers for queued jobs and stop workers that should no longer be running."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
@@ -30,7 +31,17 @@ WORKER_ENV_NAMES = (
 WORKER_ENV_PREFIXES = ("CODING_BACKEND_", "OPENCODE_")
 PROVIDER_KEY_NAMES = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "MODEL_API_KEY", "CODING_BACKEND_API_KEY")
 JOB_PROXY_TOKEN_TTL_SECONDS = 8 * 3600
-STOP_LOOKBACK_SECONDS = 3600
+STOP_LOOKBACK_SECONDS = 3600  # kept for callers; the sweep below looks back further
+# Workers left running are stopped by the launcher (_stop_leftover_workers): a cancelled or lost
+# job's worker within a week (a launcher that was down or held for hours still catches up), a
+# finished job's worker that did not exit within EXIT_GRACE_SECONDS, and any worker still running
+# well past the job time limit. Nothing on the cloud side bounds how long a task may live.
+CANCELLED_LOOKBACK_HOURS_DEFAULT = 168
+FINISHED_LOOKBACK_SECONDS = 24 * 3600
+EXIT_GRACE_SECONDS = 600
+OVERRUN_GRACE_SECONDS = 1800
+_GONE_CACHE_LIMIT = 5000
+_confirmed_gone: dict[str, set[str]] = {}
 QUOTA_ENV = {"per_user": "CODING_QUOTA_PER_USER", "per_program": "CODING_QUOTA_PER_PROGRAM", "per_team": "CODING_QUOTA_PER_TEAM"}
 
 
@@ -455,6 +466,78 @@ def globally_paused(memory: Any) -> dict[str, Any] | None:
     return global_entry(read_state(memory))
 
 
+def _parse_time(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _cancelled_lookback_seconds() -> int:
+    try:
+        hours = int(os.environ.get("CODING_STOP_LOOKBACK_HOURS") or CANCELLED_LOOKBACK_HOURS_DEFAULT)
+    except ValueError:
+        hours = CANCELLED_LOOKBACK_HOURS_DEFAULT
+    return max(1, hours) * 3600
+
+
+def _overrun_seconds() -> int:
+    from ts_harness.implementation.coding_job import coding_job_max_runtime_seconds
+
+    return coding_job_max_runtime_seconds() + OVERRUN_GRACE_SECONDS
+
+
+def _stop_leftover_workers(memory: Any, launcher: Launcher, *, now: datetime | None = None) -> list[str]:
+    """Stop workers that should no longer be running; return the jobs whose worker was stopped.
+
+    - cancelled or lost jobs finished within ``CODING_STOP_LOOKBACK_HOURS`` (default a week);
+    - succeeded or failed jobs whose worker is still up ``EXIT_GRACE_SECONDS`` after the result;
+    - running jobs started more than the job time limit plus ``OVERRUN_GRACE_SECONDS`` ago.
+
+    A worker found gone is remembered for this process, so each one is looked up once.
+    """
+    now = now or datetime.now(timezone.utc)
+    gone = _confirmed_gone.setdefault(launcher.name, set())
+    candidates: list[tuple[dict[str, Any], str]] = []
+    for job in memory.list_coding_jobs(status="cancelled,lost", finished_within=_cancelled_lookback_seconds(), limit=200):
+        candidates.append((job, "cancelled_or_lost"))
+    for job in memory.list_coding_jobs(status="succeeded,failed", finished_within=FINISHED_LOOKBACK_SECONDS, limit=200):
+        finished = _parse_time(job.get("finished_at"))
+        if finished is not None and (now - finished).total_seconds() >= EXIT_GRACE_SECONDS:
+            candidates.append((job, "did_not_exit"))
+    overrun = _overrun_seconds()
+    for job in memory.list_coding_jobs(status="running,starting", limit=200):
+        started = _parse_time(job.get("started_at"))
+        if started is not None and (now - started).total_seconds() >= overrun:
+            candidates.append((job, "over_time_limit"))
+    stopped: list[str] = []
+    for job, why in candidates:
+        ref = str(job.get("runner_ref") or "")
+        if not ref or job.get("launcher") != launcher.name or ref in gone:
+            continue
+        try:
+            state = launcher.describe(ref)
+        except Exception as exc:  # noqa: BLE001 - try again next tick
+            _log("coding_job_worker_describe_failed", job_id=job.get("id"), error=str(exc)[:300])
+            continue
+        if state != "running":
+            if len(gone) >= _GONE_CACHE_LIMIT:
+                gone.clear()
+            gone.add(ref)
+            continue
+        try:
+            launcher.stop(ref)
+        except Exception as exc:  # noqa: BLE001 - try again next tick
+            _log("coding_job_worker_stop_failed", job_id=job.get("id"), error=str(exc)[:300])
+            continue
+        stopped.append(str(job["id"]))
+        _log("coding_job_worker_stopped", job_id=job["id"], status=job.get("status"), reason=why)
+    return stopped
+
+
 def launcher_tick(
     memory: Any, launcher: Launcher, *, max_running: int, quotas: dict[str, int] | None = None
 ) -> dict[str, list[str]]:
@@ -495,15 +578,7 @@ def launcher_tick(
         memory.record_coding_job_launch(job["id"], runner_ref=ref)
         started.append(str(job["id"]))
         _log("coding_job_launched", job_id=job["id"], runner_ref=ref)
-    stopped: list[str] = []
-    for job in memory.list_coding_jobs(status="cancelled,lost", finished_within=STOP_LOOKBACK_SECONDS, limit=100):
-        ref = str(job.get("runner_ref") or "")
-        if not ref or job.get("launcher") != launcher.name:
-            continue
-        if launcher.describe(ref) == "running":
-            launcher.stop(ref)
-            stopped.append(str(job["id"]))
-            _log("coding_job_worker_stopped", job_id=job["id"], status=job.get("status"))
+    stopped = _stop_leftover_workers(memory, launcher)
     prune = getattr(launcher, "prune_workspaces", None)
     if callable(prune):
         try:
