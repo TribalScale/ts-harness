@@ -445,6 +445,7 @@ First public release.
   at runtime, and `*.lkg` is now ignored.
 
 ### Fixed
+- A running step no longer shows in the Inbox as stuck. A step waiting for its coding job or CI is left out of the Inbox even when an earlier decision flag is still on it (the Inbox query matched any flagged step, the Python rule did not), and a revision no longer inherits the step's decision flag or the arbiter's record (copied, they kept the running revision in the Inbox and counted the arbiter's actions twice, so it reached "already acted 2 times" early). When the step moves on while the arbiter is judging it (an automatic retry restarted it), the arbiter records that and no longer labels it "Arbiter handed off". The run card leaves out the Pre-push review row for a run with no reviewer (`TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off`); coding job listings carry `pre_push_review`.
 
 - Once a ticket reaches its coding-run cap, the arbiter no longer starts more coding runs (a revise, or a retry of the coding step). It still diagnoses and recommends, and may re-run a step that doesn't code, like QA. It had sent a capped ticket back twice more.
 - A conflict fix that merges the base locally now publishes the screenshots and design-frame captures its verification took. QA after such a fix had no captures to compare and blocked. After a base update GitHub merged (no local run), QA gets the last published captures, with a note saying so.
