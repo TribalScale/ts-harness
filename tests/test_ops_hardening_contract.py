@@ -458,6 +458,18 @@ class SharedStateContractTests(unittest.TestCase):
         runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
         self.assertEqual(runner[name], f"${{{name}:-}}")
 
+    def test_out_of_memory_retry_ceiling_flows_from_instance_env_to_the_runner(self):
+        # The runner sizes an out-of-memory retry; without this the ceiling stayed at 6g.
+        name = "CODING_WORKER_MAX_MEMORY"
+        common = COMMON.read_text()
+        keys = common[common.index("INSTANCE_ENV_KEYS=("):common.index("instance_env_path()")]
+        compose_env = common[common.index("run_docker_compose_as_admin()"):common.index("with_runtime_replicas()")]
+        self.assertIn(f"    {name}\n", keys)
+        self.assertIn(f'{name}="${{{name}:-}}"', compose_env)
+        self.assertIn(f'echo "export {name}=', (REPO_ROOT / "scripts" / "phases" / "12-compose-up.sh").read_text())
+        runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
+        self.assertEqual(runner[name], f"${{{name}:-}}")
+
     def test_intake_text_limits_flow_from_runtime_config_to_both_containers(self):
         common = COMMON.read_text()
         keys = common[common.index("INSTANCE_ENV_KEYS=("):common.index("instance_env_path()")]

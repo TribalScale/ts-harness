@@ -445,6 +445,7 @@ First public release.
   at runtime, and `*.lkg` is now ignored.
 
 ### Fixed
+- `CODING_WORKER_MAX_MEMORY` (the most memory an out-of-memory retry may ask for, default 6g) reaches the workflow runner, which sizes the retry. It was read there but never passed into the container, so only the default applied; it now flows from the instance env through phase 12. Raise it with a large or xlarge `CODING_WORKER_SIZE`, whose workers already start above 6g.
 - A running step no longer shows in the Inbox as stuck. A step waiting for its coding job or CI is left out of the Inbox even when an earlier decision flag is still on it (the Inbox query matched any flagged step, the Python rule did not), and a revision no longer inherits the step's decision flag or the arbiter's record (copied, they kept the running revision in the Inbox and counted the arbiter's actions twice, so it reached "already acted 2 times" early). When the step moves on while the arbiter is judging it (an automatic retry restarted it), the arbiter records that and no longer labels it "Arbiter handed off". The run card leaves out the Pre-push review row for a run with no reviewer (`TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off`); coding job listings carry `pre_push_review`.
 
 - Once a ticket reaches its coding-run cap, the arbiter no longer starts more coding runs (a revise, or a retry of the coding step). It still diagnoses and recommends, and may re-run a step that doesn't code, like QA. It had sent a capped ticket back twice more.
