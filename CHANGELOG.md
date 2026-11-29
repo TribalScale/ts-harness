@@ -445,6 +445,7 @@ First public release.
   at runtime, and `*.lkg` is now ignored.
 
 ### Fixed
+- `CODING_WORKER_MAX_MEMORY` (the most memory an out-of-memory retry may ask for, default 6g) reaches the workflow runner, which sizes the retry. It was read there but never passed into the container, so only the default applied; it now flows from the instance env through phase 12. Raise it with a large or xlarge `CODING_WORKER_SIZE`, whose workers already start above 6g.
 
 - Once a ticket reaches its coding-run cap, the arbiter no longer starts more coding runs (a revise, or a retry of the coding step). It still diagnoses and recommends, and may re-run a step that doesn't code, like QA. It had sent a capped ticket back twice more.
 - A conflict fix that merges the base locally now publishes the screenshots and design-frame captures its verification took. QA after such a fix had no captures to compare and blocked. After a base update GitHub merged (no local run), QA gets the last published captures, with a note saying so.

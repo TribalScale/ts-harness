@@ -295,7 +295,7 @@ Anything that cannot be narrowed (no test runner, a missing toolchain, out of me
 
 - **Remembered size:** new jobs for a repository start with the largest memory any recent successful job for it needed.
 - **Launcher limit:** the local launcher only starts a job when its memory fits beside the running workers, within host memory minus `CODING_HOST_RESERVED_MEMORY`.
-- **ECS:** size projects with a worker size (Projects > Coding workers), or the install with `CODING_WORKER_SIZE`. The retry doubles the memory the job ran with (its own, else `CODING_WORKER_MEMORY`, else the preset's), so with `large` or `xlarge` the default 6g cap leaves no retry; raise `CODING_WORKER_MAX_MEMORY` with it.
+- **ECS:** size projects with a worker size (Projects > Coding workers), or the install with `CODING_WORKER_SIZE`. The retry doubles the memory the job ran with (its own, else `CODING_WORKER_MEMORY`, else the preset's), so with `large` or `xlarge` the default 6g cap leaves no retry; raise `CODING_WORKER_MAX_MEMORY` with it: an `export CODING_WORKER_MAX_MEMORY=12g` line in the instance env (`$DATA_DIR/.setup/instance-env.sh`), then phase 12, gives a Large worker (8 GB) one retry at 12 GB.
 
 **BDD.** Gherkin feature files are required only in a repo that already uses them (feature files, a BDD script, or a Cucumber dependency) or has no test setup at all. A repo with its own runner and no Gherkin (a NestJS app with Jest, a Go service) covers a work order's Given/When/Then acceptance tests with its own tests; the agent is told not to add Cucumber there.
 
