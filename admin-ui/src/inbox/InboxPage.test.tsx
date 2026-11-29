@@ -805,3 +805,11 @@ it("shows a paused ticket with who paused it and what waits, and resumes it", as
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0].body).toMatchObject({ scope: "ticket", workflow_id: "wf-7" });
 });
+
+it("says a failed first run is not a revision limit", async () => {
+  const { stuckSummary } = await import("./InboxPage");
+  expect(stuckSummary("failed_run", "PROJ-45", "deliver_work_order")).toMatch(/coding run failed/);
+  expect(stuckSummary("failed_run", "PROJ-45", "deliver_work_order")).not.toMatch(/using all automatic revisions/);
+  expect(stuckSummary("revision_limit", "PROJ-45", "deliver_work_order")).toMatch(/using all automatic revisions/);
+  expect(stuckSummary("run_limit", "PROJ-45", "deliver_work_order")).toMatch(/limit of coding runs/);
+});

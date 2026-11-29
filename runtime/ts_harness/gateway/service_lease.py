@@ -5,13 +5,19 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import uuid
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
+# Hostname and pid alone are not unique: containers that share a network namespace (the workflow
+# runner runs in the runtime's) report the same hostname, and each runs as pid 1, so two processes
+# both "held" the lease and every cron job could run twice.
+_PROCESS_TOKEN = uuid.uuid4().hex[:12]
+
 
 def default_holder() -> str:
-    return f"{socket.gethostname()}:{os.getpid()}"
+    return f"{socket.gethostname()}:{os.getpid()}:{_PROCESS_TOKEN}"
 
 
 class ServiceLease:
