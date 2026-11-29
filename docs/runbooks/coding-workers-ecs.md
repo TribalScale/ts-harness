@@ -70,7 +70,13 @@ How this differs from private subnets:
 
 Worker size comes from the `scale_out:` block even on `single_host`
 (`coding_worker_cpu`, `coding_worker_memory`,
-`coding_worker_ephemeral_storage_gib`; default 2 vCPU, 4 GB, 50 GiB). Without
+`coding_worker_ephemeral_storage_gib`; default 2 vCPU, 4 GB, 50 GiB). That is the size of a job that carries none.
+A project's worker size (Projects > Coding workers), or the install default
+`CODING_WORKER_SIZE=standard|large|xlarge` in the instance env (phase 12),
+goes in as a task-level RunTask override instead. The task definition sets no
+container-level CPU or memory, so Fargate accepts a size above the
+definition's without a Terraform change; each larger worker uses more of the
+vCPU quota below. Without
 the LLM proxy, workers get `coding-backend-api-key`, `anthropic-api-key` and,
 with OpenAI embeddings, `openai-api-key`. These are the same keys local workers
 get.

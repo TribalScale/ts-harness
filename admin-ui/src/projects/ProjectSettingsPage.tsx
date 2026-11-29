@@ -17,6 +17,21 @@ const SIZES: Record<number, [number, number]> = {
   16384: [32768, 122880],
 };
 const PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_-]{1,31}$/;
+// Named worker sizes (the install default is CODING_WORKER_SIZE; runtime/ts_harness/coding/worker_size.py).
+const PRESETS: { key: string; label: string; cpu: number; memory: number }[] = [
+  { key: "standard", label: "Standard (2 vCPU, 4 GB)", cpu: 2048, memory: 4096 },
+  { key: "large", label: "Large (4 vCPU, 8 GB)", cpu: 4096, memory: 8192 },
+  { key: "xlarge", label: "X-Large (8 vCPU, 16 GB)", cpu: 8192, memory: 16384 },
+];
+
+/** The size picker's value for a CPU/memory pair: "" (install default), a preset or "custom". */
+function sizeOf(cpu: string, memory: string): string {
+  if (!cpu && !memory) return "";
+  const preset = PRESETS.find(
+    (p) => String(p.cpu) === cpu && String(p.memory) === memory,
+  );
+  return preset ? preset.key : "custom";
+}
 
 function sizeError(cpu: string, memory: string): string | null {
   if (!cpu && !memory) return null;
@@ -41,6 +56,7 @@ type Fields = {
   parallel: string;
   cpu: string;
   memory: string;
+  size: string;
 };
 
 function fieldsOf(project: Project): Fields {
@@ -54,6 +70,10 @@ function fieldsOf(project: Project): Fields {
     parallel: String(project.max_parallel_tickets || 2),
     cpu: project.worker_cpu ? String(project.worker_cpu) : "",
     memory: project.worker_memory_mb ? String(project.worker_memory_mb) : "",
+    size: sizeOf(
+      project.worker_cpu ? String(project.worker_cpu) : "",
+      project.worker_memory_mb ? String(project.worker_memory_mb) : "",
+    ),
   };
 }
 
@@ -558,44 +578,80 @@ function ProjectDetail({
         key={`workers-${project.id}`}
         title="Coding workers"
         label="Coding workers"
-        description="The size of each coding job's container. Leave both blank for the install's default."
+        description="The size of each coding job's container. Larger workers run the browser and unit tests in parallel."
         project={project}
         isAdmin={isAdmin}
-        dirtyKeys={["cpu", "memory"]}
+        dirtyKeys={["cpu", "memory", "size"]}
         validate={(fields) => sizeError(fields.cpu, fields.memory)}
         onSaved={onSaved}
       >
         {(fields, set) => (
           <>
             <label className="form-field">
-              <span>Worker CPU</span>
+              <span>Worker size</span>
               <select
-                aria-label="Worker CPU"
-                value={fields.cpu}
-                onChange={(e) => set({ cpu: e.target.value })}
+                aria-label="Worker size"
+                value={fields.size}
+                onChange={(e) => {
+                  const size = e.target.value;
+                  const preset = PRESETS.find((p) => p.key === size);
+                  if (preset)
+                    set({ size, cpu: String(preset.cpu), memory: String(preset.memory) });
+                  else if (size === "custom")
+                    set({
+                      size,
+                      cpu: fields.cpu || String(PRESETS[0].cpu),
+                      memory: fields.memory || String(PRESETS[0].memory),
+                    });
+                  else set({ size: "", cpu: "", memory: "" });
+                }}
               >
-                <option value="">Default</option>
-                {Object.keys(SIZES).map((units) => (
-                  <option key={units} value={units}>
-                    {Number(units) / 1024} vCPU
+                <option value="">Install default</option>
+                {PRESETS.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
                   </option>
                 ))}
+                <option value="custom">Custom</option>
               </select>
+              <Hint>
+                The install default is the instance's CODING_WORKER_SIZE (2 vCPU
+                unless set).
+              </Hint>
             </label>
-            <label className="form-field">
-              <span>Worker memory (MiB)</span>
-              <input
-                aria-label="Worker memory"
-                inputMode="numeric"
-                value={fields.memory}
-                placeholder={
-                  fields.cpu
-                    ? `${SIZES[Number(fields.cpu)][0]}–${SIZES[Number(fields.cpu)][1]}`
-                    : "Default"
-                }
-                onChange={(e) => set({ memory: e.target.value.trim() })}
-              />
-            </label>
+            {fields.size === "custom" && (
+              <>
+                <label className="form-field">
+                  <span>Worker CPU</span>
+                  <select
+                    aria-label="Worker CPU"
+                    value={fields.cpu}
+                    onChange={(e) => set({ cpu: e.target.value })}
+                  >
+                    <option value="">Default</option>
+                    {Object.keys(SIZES).map((units) => (
+                      <option key={units} value={units}>
+                        {Number(units) / 1024} vCPU
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field">
+                  <span>Worker memory (MiB)</span>
+                  <input
+                    aria-label="Worker memory"
+                    inputMode="numeric"
+                    value={fields.memory}
+                    placeholder={
+                      fields.cpu
+                        ? `${SIZES[Number(fields.cpu)][0]}–${SIZES[Number(fields.cpu)][1]}`
+                        : "Default"
+                    }
+                    onChange={(e) => set({ memory: e.target.value.trim() })}
+                  />
+                </label>
+              </>
+            )}
           </>
         )}
       </SettingsCard>

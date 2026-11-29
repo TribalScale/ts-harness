@@ -162,9 +162,24 @@ export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
   );
 }
 
+/** "2 vCPU · 4 GB · 1 test worker": what the coding worker had. */
+function workerLine(worker: StoryEvent["worker"]): string {
+  if (!worker) return "";
+  const parts: string[] = [];
+  if (worker.cpus) parts.push(`${Number(worker.cpus.toFixed(2))} vCPU`);
+  if (worker.memory_mb) {
+    const gb = worker.memory_mb / 1024;
+    parts.push(gb >= 1 ? `${Number(gb.toFixed(1))} GB` : `${worker.memory_mb} MB`);
+  }
+  if (worker.test_workers)
+    parts.push(`${worker.test_workers} test worker${worker.test_workers === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
 function EventRow({ event }: { event: StoryEvent }) {
   const meta = [
     event.model,
+    workerLine(event.worker),
     event.seconds != null && event.kind !== "decision" ? preciseDuration(event.seconds) : "",
     event.queued_seconds && event.queued_seconds >= 60 ? `queued ${preciseDuration(event.queued_seconds)}` : "",
     money(event.cost_usd),

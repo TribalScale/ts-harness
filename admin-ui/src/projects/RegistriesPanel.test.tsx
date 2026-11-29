@@ -148,6 +148,12 @@ describe("ProjectSettingsPage", () => {
     });
     renderPage(<ProjectSettingsPage selectedId="p1" />);
     const workers = await screen.findByRole("form", { name: "Coding workers" });
+    expect(within(workers).queryByLabelText("Worker CPU")).toBeNull();
+    await userEvent.selectOptions(
+      within(workers).getByLabelText("Worker size"),
+      "custom",
+    );
+    await userEvent.clear(within(workers).getByLabelText("Worker memory"));
     await userEvent.selectOptions(
       within(workers).getByLabelText("Worker CPU"),
       "1024",
@@ -180,15 +186,56 @@ describe("ProjectSettingsPage", () => {
     renderPage(<ProjectSettingsPage selectedId="p1" />);
     const workers = await screen.findByRole("form", { name: "Coding workers" });
     await userEvent.selectOptions(
+      within(workers).getByLabelText("Worker size"),
+      "custom",
+    );
+    await userEvent.selectOptions(
       within(workers).getByLabelText("Worker CPU"),
       "1024",
     );
+    await userEvent.clear(within(workers).getByLabelText("Worker memory"));
     await userEvent.type(
       within(workers).getByLabelText("Worker memory"),
       "99{Enter}",
     );
     expect(getAlert()).toHaveTextContent("2048–8192");
     expect(writes).toEqual([]);
+  });
+
+  it("a size preset saves its CPU and memory, and the install default clears them", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    let project = { ...PROJECT };
+    mockFetch((url, init) => {
+      if ((init?.method || "GET").toUpperCase() === "PUT") {
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        project = { ...project, ...body };
+        return jsonResponse(project);
+      }
+      if (url.endsWith("/registries")) return jsonResponse({ registries: [] });
+      if (url.includes("/repositories"))
+        return jsonResponse({ repositories: [] });
+      if (url.endsWith("/checklist")) return jsonResponse(NO_CHECKLIST);
+      return jsonResponse({ projects: [project], is_admin: true });
+    });
+    renderPage(<ProjectSettingsPage selectedId="p1" />);
+    const workers = await screen.findByRole("form", { name: "Coding workers" });
+    const size = within(workers).getByLabelText("Worker size");
+    expect(size).toHaveValue("");
+    await userEvent.selectOptions(size, "large");
+    expect(within(workers).queryByLabelText("Worker CPU")).toBeNull();
+    await userEvent.click(
+      within(workers).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ worker_cpu: 4096, worker_memory_mb: 8192 });
+    await waitFor(() => expect(size).toHaveValue("large"));
+    await userEvent.selectOptions(size, "");
+    await userEvent.click(
+      within(workers).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ worker_cpu: null, worker_memory_mb: null });
   });
 
   it("each card saves its own fields and keeps the rest as saved", async () => {

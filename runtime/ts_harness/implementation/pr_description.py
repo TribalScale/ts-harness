@@ -90,17 +90,33 @@ def _short_command(command: str, repo_dir: Path | None) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
+def _check_table(checks: list[dict[str, Any]], repo_dir: Path | None) -> list[str]:
+    lines = ["| Check | Command | Result |", "|---|---|---|"]
+    for check in checks:
+        code = check.get("exit_code")
+        if check.get("kept"):
+            result = "not re-run (passed before the fix)"
+        else:
+            result = "passed" if code == 0 else (f"exit {code}" if code is not None else "not run")
+        lines.append(f"| {check.get('check')} | `{_short_command(str(check.get('command') or ''), repo_dir)}` | {result} |")
+    return lines
+
+
 def _verification(verification: dict[str, Any], repo_dir: Path | None = None) -> list[str]:
     checks = [c for c in verification.get("checks") or [] if isinstance(c, dict)]
     if not checks:
         return []
-    lines = ["| Check | Command | Result |", "|---|---|---|"]
-    for check in checks:
-        code = check.get("exit_code")
-        result = "passed" if code == 0 else (f"exit {code}" if code is not None else "not run")
-        lines.append(f"| {check.get('check')} | `{_short_command(str(check.get('command') or ''), repo_dir)}` | {result} |")
+    from ts_harness.implementation.verification import recheck_heading
+
+    recheck = verification.get("recheck") if isinstance(verification.get("recheck"), dict) else {}
+    targeted = bool(recheck.get("targeted"))
+    lines = ["Full run:", ""] if targeted else []
+    lines += _check_table(checks, repo_dir)
     if verification.get("skipped"):
         lines += ["", "Not run: " + ", ".join(verification["skipped"]) + " (not required for this repo or work order)."]
+    if targeted:
+        again = [c for c in recheck.get("checks") or [] if isinstance(c, dict)]
+        lines += ["", recheck_heading(recheck), "", *_check_table(again, repo_dir)]
     return lines
 
 

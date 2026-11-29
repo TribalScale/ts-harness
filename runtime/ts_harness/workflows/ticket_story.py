@@ -175,6 +175,8 @@ def _coding_events(task: dict[str, Any], revision: int, jobs: list[dict[str, Any
             "phases": result.get("timings") if isinstance(result.get("timings"), dict) else None,
             "steps": result.get("step_timings") if isinstance(result.get("step_timings"), dict) else None,
             "review": result.get("pre_push_review") if isinstance(result.get("pre_push_review"), dict) else None,
+            # CPUs, memory and test workers the run had (coding_job.worker_resources).
+            "worker": result.get("worker") if isinstance(result.get("worker"), dict) and result.get("worker") else None,
         }
         if status in {"queued", "starting", "running"}:
             event["status"] = "running"

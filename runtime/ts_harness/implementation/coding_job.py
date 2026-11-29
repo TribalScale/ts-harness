@@ -367,8 +367,9 @@ def build_coding_request(
         or None,
         "knowledge_notes": _note_list(bound.get("knowledge_notes") if "knowledge_notes" in bound else args.get("knowledge_notes")),
         "design_refs": _note_list(args.get("design_refs")),
-        # A pre-push review fix gets the quick re-check only when CI runs the full suite on the PR.
-        "repo_has_pr_ci": repo_has_pr_ci(repo_url, base_branch) if review else None,
+        # When CI runs the full suite on the PR, the re-check after a verification fix pass is targeted
+        # and a pre-push review fix gets the quick re-check. Read whether or not the review is on.
+        "repo_has_pr_ci": repo_has_pr_ci(repo_url, base_branch),
         **review,
         "run_budget_seconds": run_budget_seconds(),
         **({"budget_note": budget_note} if budget_note else {}),
@@ -543,6 +544,7 @@ def run_coding_request(spec: dict[str, Any], *, record_refs: bool = True) -> dic
         "screenshots": dict(getattr(result, "screenshots", None) or {}),
         "pre_push_review": dict(getattr(result, "pre_push_review", None) or {}),
         "timings": dict(getattr(result, "timings", None) or {}),
+        "worker": worker_resources(getattr(result, "verification", None)),
         "step_timings": _step_timings(),
         "opencode_timeline": _opencode_timeline(request.workspace_dir, started_ms),
         "out_of_scope_files": list(getattr(result, "out_of_scope_files", None) or []),
@@ -552,6 +554,21 @@ def run_coding_request(spec: dict[str, Any], *, record_refs: bool = True) -> dic
         "base_branch": spec["base_branch"],
         "provider": spec.get("provider") or "",
     }
+
+
+def worker_resources(verification: Any = None) -> dict[str, Any]:
+    """The CPUs and memory this worker had and the test workers verification used (never fails a run)."""
+    try:
+        from ts_harness.implementation.cgroup import memory_limit_mb, usable_cpus
+        from ts_harness.implementation.test_parallelism import test_workers
+
+        cpus = usable_cpus()
+        out: dict[str, Any] = {"cpus": cpus, "memory_mb": memory_limit_mb()}
+        used = (verification or {}).get("test_workers") if isinstance(verification, dict) else None
+        out["test_workers"] = used if used else test_workers(cpus=cpus)
+        return {k: v for k, v in out.items() if v is not None}
+    except Exception:  # noqa: BLE001 - diagnostics must never fail a run
+        return {}
 
 
 def _step_timings() -> dict[str, list[dict[str, Any]]]:
@@ -620,7 +637,7 @@ def coding_stage_output(result: dict[str, Any]) -> dict[str, Any]:
     captures = frame_capture_output(verification, result.get("screenshots"))
     if captures:
         output["frame_captures"] = captures
-    for key in ("pre_push_review", "timings"):
+    for key in ("pre_push_review", "timings", "worker"):
         if isinstance(result.get(key), dict) and result[key]:
             output[key] = result[key]
     if result.get("out_of_scope_files"):

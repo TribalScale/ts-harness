@@ -34,3 +34,11 @@ def _reset_admin_rate_limiter():
 def _no_background_scheduler(monkeypatch):
     """Runtimes built by tests must not poll GitHub or sweep jobs on a background thread."""
     monkeypatch.setenv("TS_HARNESS_SCHEDULER_DISABLED", "true")
+
+
+@pytest.fixture(autouse=True)
+def _test_commands_as_written(monkeypatch):
+    """Verification adds --workers/--maxWorkers from this machine's CPUs; tests that assert exact
+    commands expect none. Tests of that behaviour set TS_HARNESS_TEST_WORKERS themselves."""
+    monkeypatch.setenv("TS_HARNESS_TEST_WORKERS", "off")
+    monkeypatch.delenv("CODING_WORKER_SIZE", raising=False)
