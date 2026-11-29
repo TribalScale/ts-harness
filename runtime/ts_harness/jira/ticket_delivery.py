@@ -12,6 +12,12 @@ coding job starts:
 - **Design references**: those of the program the ticket was filed from (``Program:`` line),
   else of the program running it, plus the ticket's image attachments, named on its Design
   line. The coding job and QA see the references the body names.
+- **Comments**: the team's comments on the ticket (answers, decisions), oldest first, go in a
+  ``## Ticket comments`` section; the harness's own comments are left out by their wording
+  (jira/ticket_comments.py).
+- **Files**: attachments that are not images (spreadsheets, PDFs, JSON, text, documents) are
+  stored and listed in a ``## Ticket attachments`` section; the coding job downloads them into
+  ``<workspace>/.ts-harness/attachments/``, outside the repository (jira/ticket_files.py).
 - **Onboarding**: a repository whose CI runs an e2e or integration suite but has no
   ``.ts-harness.yml`` gets the onboarding instructions added, so the ticket's PR sets it up.
 
@@ -69,6 +75,23 @@ def _attachment_refs(jira: Any, key: str, store: Any, tenant_id: str) -> list[di
             }
         )
     return refs
+
+
+def _with_ticket_comments(body: str, jira: Any, key: str, warnings: list[str]) -> str:
+    """``body`` with the team's comments on the ticket (the harness's own left out)."""
+    if not callable(getattr(jira, "comments", None)):
+        return body
+    from ts_harness.jira.ticket_comments import with_comments_section
+
+    try:
+        rows = jira.comments(key)
+        body, _kept, dropped = with_comments_section(body, list(rows or []))
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"ticket comments unavailable: {exc}")
+        return body
+    if dropped:
+        warnings.append(f"{dropped} older comment(s) on {key} left out of the work order for length")
+    return body
 
 
 def _with_design_line(body: str, ids: list[str]) -> str:
@@ -614,6 +637,26 @@ def prepare_ticket_delivery(
             body = readiness["body"].rstrip() + "\n" + (f"\n{added.strip()}\n" if added.strip() else "")
             warnings.append(readiness["note"])
 
+    # What the team wrote on the ticket and the files attached to it (not images: those are design
+    # references above). Both are appended after the readiness work order, so it keeps them.
+    body = _with_ticket_comments(body, jira, key, warnings)
+    ticket_files: list[dict[str, Any]] = []
+    try:
+        if callable(getattr(jira, "attachments", None)):
+            from ts_harness.intake.gather import _design_store
+            from ts_harness.jira.ticket_files import collect_ticket_files, public_file, with_attachments_section
+
+            file_store = (store_factory or _design_store)()
+            if file_store is None:
+                warnings.append("ticket file attachments unavailable: no object store configured")
+            else:
+                found, skipped = collect_ticket_files(jira, key, file_store, tenant_id)
+                warnings.extend(skipped)
+                ticket_files = [public_file(item) for item in found]
+                body = with_attachments_section(body, found)
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"ticket file attachments unavailable: {exc}")
+
     # Jira shows the ticket is being worked on (program_defaults.jira_tracking).
     from ts_harness.jira.tracking import move_ticket
 
@@ -638,6 +681,8 @@ def prepare_ticket_delivery(
         )
     if onboarding.get("needed"):
         lines.append("The repository has no .ts-harness.yml yet; this PR also adds it.")
+    if ticket_files:
+        lines.append("Files for the coding run: " + ", ".join(str(f["name"]) for f in ticket_files))
     lines += [f"Note: {w}" for w in warnings]
     lines.append("Starting the coding job now.")
 
@@ -650,6 +695,7 @@ def prepare_ticket_delivery(
         "base_branch": base_branch,
         "owner_program_id": owner or None,
         "design_refs": refs,
+        "ticket_attachments": ticket_files,
         "shared_frames": shared_frames,
         "onboarding": onboarding,
         "warnings": warnings,

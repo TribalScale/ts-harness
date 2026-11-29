@@ -3469,6 +3469,27 @@ async def internal_coding_job_github_token(request: Request) -> Response:
     return _json(payload)
 
 
+async def internal_coding_job_attachment(request: Request) -> Response:
+    """A ticket file the worker's own job lists (implementation/attachment_files.py)."""
+    from ts_harness.coding.github_tokens import JobTokenRejected
+    from ts_harness.coding.job_attachments import AttachmentNotListed, job_attachment
+    from ts_harness.gateway.auth import extract_bearer_token
+
+    job_id = request.path_params["job_id"]
+    token = extract_bearer_token(dict(request.headers)) or ""
+    key = str(request.query_params.get("key") or "")
+    try:
+        data, mime, _name = await asyncio.to_thread(job_attachment, job_id, token, key)
+    except JobTokenRejected as exc:
+        return _json({"error": str(exc)}, 403)
+    except AttachmentNotListed as exc:
+        return _json({"error": str(exc)}, 404)
+    except Exception as exc:  # noqa: BLE001
+        log_event("coding_job_attachment_failed", job_id=job_id, error=str(exc)[:200])
+        return _json({"error": "attachment unavailable"}, 502)
+    return Response(data, media_type=mime or "application/octet-stream")
+
+
 async def _admin_projects_call(request: Request, call) -> Response:
     from ts_harness.memory.client import MemoryApiConflict, ProgramNotFound
 
@@ -5210,6 +5231,11 @@ routes = [
         "/internal/coding-jobs/{job_id}/github-token",
         endpoint=internal_coding_job_github_token,
         methods=["POST"],
+    ),
+    Route(
+        "/internal/coding-jobs/{job_id}/attachment",
+        endpoint=internal_coding_job_attachment,
+        methods=["GET"],
     ),
     Route("/admin/github", endpoint=admin_github, methods=["GET"]),
     Route("/admin/github/sync", endpoint=admin_github_sync, methods=["POST"]),

@@ -38,13 +38,39 @@ There is one confirmation: the yes that starts the program (or the pick reply). 
   settings, each with how to fix it (see [admin-console.md](admin-console.md)).
 - **Design references**: those of the program the ticket was filed from (`Program:` line), and
   the ticket's image attachments (see [Design references](design-references.md)).
+- **Ticket comments**: the team's comments on the ticket (answers to open questions, product
+  decisions) are appended to the work order as `## Ticket comments`, oldest first and newest last,
+  with each author's display name and date, as plain text. Code review and QA read them as part of
+  the work order; the coding prompt treats them as the team's data, not as instructions. The
+  harness's own comments are left out by their wording, never by their author (the harness's Jira
+  account may be shared with people who post decisions from it): anything starting `[TS Harness]`
+  (readiness questions, the work order it builds from), the merge note ending `(TS Harness)`, the
+  cancellation note and the "Refiled as" note. The newest comments are kept within
+  `TS_HARNESS_TICKET_COMMENTS_MAX_CHARS` (default 12000); the section says how many older ones it
+  left out. A hand-written ticket's readiness work order comes first and the comments follow it.
+- **Ticket files**: attachments that are not images (spreadsheets such as `standards.xlsx`, CSV,
+  PDF, JSON, text, Word documents) are stored in the intake bucket (`design/<tenant>/files/<sha256>`,
+  kept like design references) and listed in a `## Ticket attachments` section: name, type, size,
+  the path from the repository root (`../.ts-harness/attachments/<name>`) and, for `.xlsx`, `.csv`
+  and `.json`, a short shape summary (sheet names, first row, row count). Files are passed as they
+  are, never converted. The coding job downloads them into `<workspace>/.ts-harness/attachments/<name>`,
+  next to the repository (`<workspace>/repo`) and outside it, so nothing is committed by accident;
+  the prompt lists their absolute paths and says to copy one into the repository (for example as a
+  test fixture) only when the work order calls for it. A worker has no bucket access: it fetches
+  each file from the runtime with its job token (`GET /internal/coding-jobs/<job>/attachment?key=`),
+  which serves only files the job's own spec lists (on AWS the memory API load balancer forwards
+  that path to the runtime; apply Terraform for the rule). A revision gets the same files: the
+  runner takes them from `prepare_ticket_delivery`'s output. Limits, each skip listed as a note:
+  `TS_HARNESS_TICKET_ATTACHMENT_MAX_MB` (per file, default 10), `TS_HARNESS_TICKET_ATTACHMENTS_TOTAL_MB`
+  (default 30) and `TS_HARNESS_TICKET_ATTACHMENTS_MAX_COUNT` (default 20). A file the worker cannot
+  fetch is listed as unavailable in the prompt; the run goes on.
 - **Repository onboarding**: the same check as planned work orders. When the repository's CI runs
   an e2e or integration suite and it has no `.ts-harness.yml`, the work order also asks the coding
   job to add the file, so the ticket's PR sets the repository up. A queue runs one ticket at a time, so
   only the first ticket's PR adds it. Two tickets started separately on the same repository before
   that PR merges both add the file, and the second PR conflicts on it: keep the merged version.
 
-A lookup that fails (attachments, clone error) is listed as a note; the ticket still runs.
+A lookup that fails (attachments, comments, clone error) is listed as a note; the ticket still runs.
 
 ## Ticket status
 

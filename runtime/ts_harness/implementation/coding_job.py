@@ -367,6 +367,7 @@ def build_coding_request(
         or None,
         "knowledge_notes": _note_list(bound.get("knowledge_notes") if "knowledge_notes" in bound else args.get("knowledge_notes")),
         "design_refs": _note_list(args.get("design_refs")),
+        "ticket_attachments": _note_list(args.get("ticket_attachments")),
         # When CI runs the full suite on the PR, the re-check after a verification fix pass is targeted
         # and a pre-push review fix gets the quick re-check. Read whether or not the review is on.
         "repo_has_pr_ci": repo_has_pr_ci(repo_url, base_branch),

@@ -108,17 +108,30 @@ class JiraClient:
         fields = "summary,status,issuetype,description,parent,labels,priority,assignee,issuelinks"
         return self.request("GET", f"{self._issue_path(key)}?fields={fields}") or {}
 
-    def image_attachments(self, key: str) -> list[dict[str, Any]]:
-        """The issue's image attachments: ``[{id, filename, mime, size}]``."""
+    def attachments(self, key: str) -> list[dict[str, Any]]:
+        """Every attachment of the issue: ``[{id, filename, mime, size}]``, in Jira's order."""
         payload = self.request("GET", f"{self._issue_path(key)}?fields=attachment") or {}
         out = []
         for item in (payload.get("fields") or {}).get("attachment") or []:
-            mime = str(item.get("mimeType") or "").lower()
-            if mime.startswith("image/") and item.get("id"):
-                out.append(
-                    {"id": str(item["id"]), "filename": str(item.get("filename") or ""), "mime": mime, "size": int(item.get("size") or 0)}
-                )
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            try:
+                size = int(item.get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            out.append(
+                {
+                    "id": str(item["id"]),
+                    "filename": str(item.get("filename") or ""),
+                    "mime": str(item.get("mimeType") or "").lower(),
+                    "size": size,
+                }
+            )
         return out
+
+    def image_attachments(self, key: str) -> list[dict[str, Any]]:
+        """The issue's image attachments: ``[{id, filename, mime, size}]``."""
+        return [item for item in self.attachments(key) if item["mime"].startswith("image/")]
 
     def attachment_content(self, attachment_id: str) -> bytes:
         """An attachment's bytes (Jira redirects to its media store; the transport follows it)."""

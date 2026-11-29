@@ -2749,6 +2749,22 @@ class DesignInputHookTests(unittest.TestCase):
         runner._add_design_input({"id": "t1", "workflow_id": "wf", "step_name": "qa_gate"}, task_input)
         self.assertEqual(task_input, {"x": 1})
 
+    def test_a_revision_gets_the_tickets_files_from_the_first_step(self):
+        runner_module = load_runner()
+        runner = runner_module.WorkflowRunner.__new__(runner_module.WorkflowRunner)
+        runner.memory = MagicMock()
+        files = [{"name": "standards.xlsx", "object_key": "design/acme/files/abc"}]
+        runner.memory.get_workflow_record.return_value = {"tasks": [
+            {"step_name": "prepare_ticket_delivery", "status": "succeeded", "output": {"ticket_attachments": files}},
+        ]}
+        with patch("ts_harness.workflows.design_input.design_input", return_value={}):
+            task_input: dict = {}
+            runner._add_design_input({"id": "t1", "workflow_id": "wf", "step_name": "revise_work_order"}, task_input)
+            self.assertEqual(task_input, {"ticket_attachments": files})
+            qa: dict = {}
+            runner._add_design_input({"id": "t2", "workflow_id": "wf", "step_name": "qa_gate"}, qa)
+            self.assertEqual(qa, {})
+
 
 class PausingMemoryClient(CodingJobMemoryClient):
     """A coding-job memory API with a pause document and the chains it is checked against."""
