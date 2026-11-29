@@ -110,7 +110,8 @@ function Findings({ findings, others }: { findings: StoryFinding[]; others?: num
 /** The running coding job: each phase done, the one in progress, and those still to come. */
 export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
   const current = run.phase;
-  const currentIndex = PHASES.findIndex((p) => p.key === current);
+  const phases = run.pre_push_review === false ? PHASES.filter((p) => p.key !== "review") : PHASES;
+  const currentIndex = phases.findIndex((p) => p.key === current);
   return (
     <section className="story-current" aria-label="Current coding run">
       <div className="story-current-head">
@@ -123,7 +124,7 @@ export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
       </div>
       {!run.queued && (
         <ol className="story-phases">
-          {PHASES.map((phase, index) => {
+          {phases.map((phase, index) => {
             const done = run.done?.[phase.key];
             const active = phase.key === current;
             const state = active ? "active" : done != null || (currentIndex >= 0 && index < currentIndex) ? "done" : "todo";

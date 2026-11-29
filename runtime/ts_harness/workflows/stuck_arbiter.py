@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 
 ARBITER_KEY = "_arbiter"
 ACTOR = "harness-arbiter"
+# human_decisions.decide raises this when the step is no longer waiting for a decision.
+STEP_MOVED_ON = "step is not waiting for a decision"
 MAX_ACTIONS_PER_STEP = 2
 MAX_PER_SWEEP = 3
 MIN_CONFIDENCE = 0.6
@@ -411,6 +413,14 @@ def arbitrate_one(
     try:
         engine.decide_blocked_step(workflow_id, task_id, plan["do"], actor=ACTOR, guidance=guidance, tenant_id=tenant_id)
     except Exception as exc:  # noqa: BLE001 - the step stays in the Inbox, labelled
+        if str(exc) == STEP_MOVED_ON:
+            # An automatic retry or another decision restarted the step while the arbiter judged
+            # it: nothing is waiting for a person, so record it without a hand-off label.
+            rec.update({"label": "", "why": "the step moved on before the arbiter acted", "acted": None})
+            rec["actions"] = rec["actions"][:-1]
+            _save(engine.client, stored, rec)
+            logger.info("arbiter skipped workflow=%s step=%s: moved on", workflow_id, step)
+            return {"task_id": task_id, "skipped": "moved_on"}
         rec.update({"label": LABELS["handed_off"], "why": f"acting failed: {exc}"[:600], "acted": None})
         rec["actions"] = rec["actions"][:-1]
         _save(engine.client, stored, rec)

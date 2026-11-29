@@ -859,11 +859,13 @@ def list_stuck_tasks(conn, body: dict[str, Any]) -> dict[str, Any]:
             JOIN workflows w ON w.id = t.workflow_id
             WHERE t.tenant_id = %s
               AND t.status = 'blocked'
+              -- A step waiting on something else (its coding job, CI) is not waiting for a person,
+              -- even when an earlier decision flag was left on it (work_order_waves.awaiting_human_decision).
+              AND COALESCE(t.error, '') NOT LIKE 'awaiting\\_external:%%'
+              AND COALESCE(t.error, '') NOT LIKE 'awaiting\\_tool\\_approval:%%'
               AND (
                     t.input ->> '_awaiting_human_decision' IS NOT NULL
                  OR (COALESCE(t.error, '') <> ''
-                     AND t.error NOT LIKE 'awaiting\\_external:%%'
-                     AND t.error NOT LIKE 'awaiting\\_tool\\_approval:%%'
                      AND t.error NOT LIKE 'stopped\\_by\\_human:%%')
               )
               AND w.status = 'running'
