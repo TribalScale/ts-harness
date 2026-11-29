@@ -695,6 +695,7 @@ def build_implement_prompt(
     test_environment_note: str = "",
     design_files: list[dict] | None = None,
     blocked_report_path: str = "",
+    attachment_files: list[dict] | None = None,
 ) -> str:
     hard_rules = (
         "This is a non-interactive host run: implement immediately.\n"
@@ -739,6 +740,11 @@ def build_implement_prompt(
     design = render_design_prompt(list(design_files or []))
     if design:
         hard_rules += "\n" + design
+    from ts_harness.implementation.attachment_files import render_attachments_prompt
+
+    attached = render_attachments_prompt(list(attachment_files or []))
+    if attached:
+        hard_rules += "\n" + attached
     from ts_harness.implementation.frame_checklist import frame_scenario_rule, work_order_frames
     from ts_harness.implementation.frame_scope import amendment_sections, parse_frame_scope
 
@@ -828,6 +834,21 @@ def _materialize_design(repo_dir: Path, refs: list[dict] | None) -> list[dict]:
         return materialize_design_refs(repo_dir, refs)
     except Exception:  # noqa: BLE001
         return []
+
+
+def _materialize_attachments(workspace_dir: Path, items: list[dict] | None) -> list[dict]:
+    """The ticket's files into <workspace>/.ts-harness/attachments/; a failure never stops the run."""
+    if not items:
+        return []
+    try:
+        from ts_harness.implementation.attachment_files import materialize_ticket_attachments
+
+        files = materialize_ticket_attachments(workspace_dir, items)
+    except Exception as exc:  # noqa: BLE001
+        log_event("coding_ticket_attachments_failed", error=str(exc)[:200])
+        return []
+    log_event("coding_ticket_attachments", files=len(files), missing=sum(1 for f in files if not f.get("path")))
+    return files
 
 
 def build_refresh_prompt(work_order_id: str, work_order_body: str, conflicted: list[str]) -> str:
@@ -1823,6 +1844,7 @@ class OpenCodeBackend:
             )
             lap("setup", "coding")
             design_files = _materialize_design(repo_dir, request.design_refs)
+            attachment_files = _materialize_attachments(Path(request.workspace_dir), request.ticket_attachments)
             prompt = build_implement_prompt(
                 request.work_order_id,
                 request.work_order_body,
@@ -1838,6 +1860,7 @@ class OpenCodeBackend:
                 test_environment_note=test_env.services_note,
                 design_files=design_files,
                 blocked_report_path=str(self._blocked_path(request)),
+                attachment_files=attachment_files,
             )
             cmd = build_opencode_command(
                 binary=binary,

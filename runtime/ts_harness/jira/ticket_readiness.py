@@ -171,7 +171,9 @@ def gather(jira: Any, github: Any, *, key: str, issue: dict[str, Any], summary: 
 
     fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
     slug = parse_repo_slug(repo_url) or ("", "")
-    comments = [c for c in _comments(jira, key) if not c["text"].startswith(COMMENT_MARK)]
+    from ts_harness.jira.ticket_comments import is_harness_comment
+
+    comments = [c for c in _comments(jira, key) if not is_harness_comment(c["text"])]
     return {
         "key": key,
         "summary": summary,
@@ -407,6 +409,7 @@ def check_ready(
 
 def recheck_waiting_tickets(*, tenant_id: str = "default", memory: Any = None, engine: Any = None, jira: Any = None) -> dict[str, Any]:
     """Run a waiting ticket's step again when someone has replied on the ticket since the questions."""
+    from ts_harness.jira.ticket_comments import is_harness_comment
     from ts_harness.workflows.work_order_waves import HUMAN_DECISION_KEY
 
     if memory is None:
@@ -439,7 +442,7 @@ def recheck_waiting_tickets(*, tenant_id: str = "default", memory: Any = None, e
         key = str(mark["jira_issue_key"])
         asked = _when(str(mark.get("asked_at") or ""))
         replies = [c for c in _comments(jira, key)
-                   if not c["text"].startswith(COMMENT_MARK) and asked and (_when(c["created"]) or asked) > asked]
+                   if not is_harness_comment(c["text"]) and asked and (_when(c["created"]) or asked) > asked]
         if not replies:
             continue
         answers = "\n".join(f"{c['author']}: {c['text']}" for c in replies)[:4000]

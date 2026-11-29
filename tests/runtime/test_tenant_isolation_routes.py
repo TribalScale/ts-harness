@@ -303,6 +303,7 @@ _OPEN_ROUTES = {
     "/admin/auth/logout": "clears the session cookie",
     "/admin/auth/config": "sign-in configuration for the login page",
     "/internal/coding-jobs/{job_id}/github-token": "job token verified by the memory API for that job only",
+    "/internal/coding-jobs/{job_id}/attachment": "job token verified by the memory API (running job); only files its spec lists",
     "/scim/v2/ServiceProviderConfig": "SCIM bearer token (_scim_denied)",
     "/scim/v2/{resource:str}": "SCIM bearer token (_scim_denied)",
     "/scim/v2/{resource:str}/{id:str}": "SCIM bearer token (_scim_denied)",

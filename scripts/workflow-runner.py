@@ -1528,7 +1528,20 @@ class WorkflowRunner:
             return
         try:
             record = self.memory.get_workflow_record(str(task.get("workflow_id") or ""))
-            added = design_input(task, list(record.get("tasks") or []), task_input)
+            tasks = list(record.get("tasks") or [])
+        except Exception as exc:  # noqa: BLE001 - the step still runs without design input
+            log_event("design_input_error", task_id=task.get("id"), error=str(exc))
+            return
+        if str(task.get("step_name") or "") in CODING_STEPS and not task_input.get("ticket_attachments"):
+            # The Jira ticket's files: a revision gets the ones its first run got.
+            from ts_harness.jira.ticket_files import ticket_attachments_for_task
+
+            files = ticket_attachments_for_task(task_input, tasks)
+            if files:
+                task_input["ticket_attachments"] = files
+                log_event("ticket_attachments_input", task_id=task.get("id"), files=len(files))
+        try:
+            added = design_input(task, tasks, task_input)
         except Exception as exc:  # noqa: BLE001 - the step still runs without design input
             log_event("design_input_error", task_id=task.get("id"), error=str(exc))
             return

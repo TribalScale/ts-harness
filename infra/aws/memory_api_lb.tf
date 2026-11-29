@@ -221,6 +221,31 @@ resource "aws_lb_listener_rule" "runtime_token_route" {
   }
 }
 
+# Coding workers download their ticket's file attachments from the runtime (job token; only files
+# the job's spec lists).
+resource "aws_lb_listener_rule" "runtime_attachment_route" {
+  count        = local.ecs_enabled ? 1 : 0
+  listener_arn = aws_lb_listener.memory_api[0].arn
+  priority     = 21
+
+  condition {
+    path_pattern {
+      values = ["/internal/coding-jobs/*/attachment"]
+    }
+  }
+
+  condition {
+    http_request_method {
+      values = ["GET"]
+    }
+  }
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.runtime_tokens[0].arn
+  }
+}
+
 # Coding workers call the metering LLM proxy on the host instead of providers.
 locals {
   llm_proxy_port       = 18795
