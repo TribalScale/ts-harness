@@ -92,3 +92,50 @@ class BeyondTheListTests(unittest.TestCase):
         body = pr_body(request, changed_files=["src/a.ts", "src/b.ts"], out_of_scope_files=["src/b.ts"])
         self.assertIn("## Beyond the work order's files", body)
         self.assertIn("- `src/b.ts`", body)
+
+
+class ReviewFilesAreAStartingPointTests(unittest.TestCase):
+    """A review revision starts with the files the findings name but may change what the fix needs."""
+
+    def test_the_prompt_lets_the_fix_reach_other_files_with_a_reason(self):
+        from ts_harness.implementation.backends.opencode import build_implement_prompt
+        from ts_harness.implementation.verification import EXTRA_FILES_FILE
+
+        prompt = build_implement_prompt("WO-1", "Do X", revision_files=["src/a.ts", "src/b.ts"])
+        self.assertIn("The review's findings name these files: src/a.ts, src/b.ts", prompt)
+        self.assertIn("Do not stop or report blocked because a fix needs a file outside this list", prompt)
+        self.assertIn(EXTRA_FILES_FILE, prompt)
+        self.assertNotIn("You may edit only these files", prompt)
+        self.assertNotIn("Revert every other change", prompt)
+
+    def test_reasons_are_read_and_shown_beside_each_extra_file(self):
+        import json
+        import tempfile
+
+        from ts_harness.implementation.backends.base import CodingRequest
+        from ts_harness.implementation.pr_description import pr_body
+        from ts_harness.implementation.verification import EXTRA_FILES_FILE, extra_file_reasons
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / ".ts-harness").mkdir()
+            (repo / EXTRA_FILES_FILE).write_text(json.dumps([
+                {"path": "src/engine/stages.ts", "reason": "the per-stage rate lives here, not in the reader"},
+                {"path": "src/x.ts"},  # no reason: ignored
+            ]))
+            self.assertEqual(extra_file_reasons(repo), {"src/engine/stages.ts": "the per-stage rate lives here, not in the reader"})
+            request = CodingRequest(
+                repo_url="https://github.com/org/api", base_branch="dev", work_order_id="WO-1",
+                work_order_body="# WO-1\n\n## Summary\nDo X.\n", workspace_dir=repo, provider="anthropic",
+                revision_files=["src/reader.ts"],
+            )
+            body = pr_body(request, changed_files=["src/reader.ts", "src/engine/stages.ts"],
+                           out_of_scope_files=["src/engine/stages.ts"], repo_dir=repo)
+        self.assertIn("## Beyond the files the review named", body)
+        self.assertIn("- `src/engine/stages.ts`: the per-stage rate lives here, not in the reader", body)
+
+    def test_the_arbiter_revises_a_run_stopped_by_the_file_list_instead_of_handing_off(self):
+        from ts_harness.workflows import stuck_arbiter
+
+        prompt_source = Path(stuck_arbiter.__file__).read_text()
+        self.assertIn("Not when a run stopped because the fix needs files outside the ones a review named", prompt_source)
