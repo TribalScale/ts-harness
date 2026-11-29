@@ -1023,6 +1023,12 @@ export interface PrePushReview {
   status?: string;
 }
 
+export interface WorkerResources {
+  cpus?: number;
+  memory_mb?: number;
+  test_workers?: number;
+}
+
 export interface StoryEvent {
   at: string;
   kind: "coding" | "ci" | "gate" | "wait" | "decision" | "done" | "paused";
@@ -1037,6 +1043,8 @@ export interface StoryEvent {
   /** Timed steps inside each phase ("reviewing (round 1)", "pushing the branch"). */
   steps?: Record<string, StepTiming[]> | null;
   review?: PrePushReview | null;
+  /** What the coding worker had: CPUs, memory and the test workers verification used. */
+  worker?: WorkerResources | null;
   outcome?: string;
   findings?: StoryFinding[];
   other_findings?: number;

@@ -14,9 +14,14 @@ const testDir = defineBddConfig({
   outputDir: smoke ? '.features-gen/smoke' : '.features-gen/default',
 });
 
+// PLAYWRIGHT_WORKERS: how many browsers run at once. Coding workers set it from the CPUs their
+// container may use (Playwright's default counts the host's CPUs); unset keeps Playwright's default.
+const workers = Number(process.env.PLAYWRIGHT_WORKERS) || undefined;
+
 export default defineConfig({
   testDir,
   fullyParallel: true,
+  workers,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : [['list']],

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol
 
 from ts_harness.coding import egress
+from ts_harness.coding.worker_size import fargate_valid, install_preset
 
 LEASE_NAME = "coding-launcher"
 WORKER_ENV_NAMES = (
@@ -167,13 +168,17 @@ class LocalDockerConfig:
         if network == "auto":
             # The launcher shares agent-runtime's network namespace, whose hostname is that container's id.
             network = f"container:{socket.gethostname()}"
+        # CODING_WORKER_SIZE (standard|large|xlarge) sets both; explicit CPUS/MEMORY still win.
+        preset = install_preset(env)
+        preset_cpus = f"{preset[0] / 1024:g}" if preset else ""
+        preset_memory = f"{preset[1]}m" if preset else ""
         return cls(
             image=str(env.get("CODING_WORKER_IMAGE") or cls.image),
             memory_api_url=str(env.get("CODING_WORKER_MEMORY_API_URL") or env.get("MEMORY_API_URL") or cls.memory_api_url),
             runtime_url=str(env.get("CODING_WORKER_RUNTIME_URL") or cls.runtime_url),
             network=network,
-            cpus=str(env.get("CODING_WORKER_CPUS") or cls.cpus),
-            memory=str(env.get("CODING_WORKER_MEMORY") or cls.memory),
+            cpus=str(env.get("CODING_WORKER_CPUS") or preset_cpus or cls.cpus),
+            memory=str(env.get("CODING_WORKER_MEMORY") or preset_memory or cls.memory),
             pids_limit=int(env.get("CODING_WORKER_PIDS_LIMIT") or cls.pids_limit),
             config_host_path=str(env.get("CODING_WORKER_CONFIG_HOST_PATH") or ""),
             egress_allowlist=egress.enabled(env),
@@ -626,13 +631,26 @@ class EcsLauncher:
                 self._sleep(min(2.0**attempt, 20.0))
         raise CapacityError(f"{method} throttled")
 
-    @staticmethod
-    def _sizing(job: dict[str, Any]) -> dict[str, str]:
+    def _sizing(self, job: dict[str, Any]) -> dict[str, str]:
+        """Task-level CPU and memory overrides: the job's own sizing, else ``CODING_WORKER_SIZE``.
+
+        The task definition has no container-level limits, so Fargate accepts any valid
+        task-level pair, larger than the definition's too. Without either, the definition's size
+        (Terraform ``coding_worker_cpu`` / ``coding_worker_memory``) applies.
+        """
+        cpu = int(job["worker_cpu"]) if job.get("worker_cpu") else None
+        memory = int(job["worker_memory_mb"]) if job.get("worker_memory_mb") else None
+        preset = install_preset(self._environ)
+        if preset and cpu is None and memory is None:
+            cpu, memory = preset
+        elif preset and cpu is None and memory is not None and fargate_valid(preset[0], memory):
+            # An out-of-memory retry carries memory only: keep the install's CPU when Fargate allows the pair.
+            cpu = preset[0]
         sizing: dict[str, str] = {}
-        if job.get("worker_cpu"):
-            sizing["cpu"] = str(int(job["worker_cpu"]))
-        if job.get("worker_memory_mb"):
-            sizing["memory"] = str(int(job["worker_memory_mb"]))
+        if cpu is not None:
+            sizing["cpu"] = str(cpu)
+        if memory is not None:
+            sizing["memory"] = str(memory)
         return sizing
 
     def run_task_request(self, job: dict[str, Any], token: str) -> dict[str, Any]:

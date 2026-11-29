@@ -69,6 +69,8 @@ services:
       TS_HARNESS_INTAKE_MAX_TOTAL_CHARS: ${TS_HARNESS_INTAKE_MAX_TOTAL_CHARS:-}
       # The runner builds each coding job's request, including its pre-push reviewer (off: none).
       TS_HARNESS_PRE_PUSH_REVIEW_MODEL: ${TS_HARNESS_PRE_PUSH_REVIEW_MODEL:-}
+      # An out-of-memory retry doubles the memory the job ran with: the install's size when it had none.
+      CODING_WORKER_SIZE: ${CODING_WORKER_SIZE:-}
       # gather_sources (runs here) describes attached images with the stage agent's model; without
       # the provider keys every image attached to a request came back "image could not be read".
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

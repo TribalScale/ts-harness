@@ -61,11 +61,13 @@ from ts_harness.implementation.test_env import (
     prepare_test_environment,
 )
 from ts_harness.implementation.screenshots import publish_screenshots
+from ts_harness.implementation.recheck import changed_by_fix, file_digests, plan_recheck
 from ts_harness.implementation.verification import (
     build_verification_fix_prompt,
     screenshots_dir,
     verification_evidence,
     verify_implementation,
+    with_targeted_recheck,
 )
 from ts_harness.integrations.github_client import (
     GitHubClient,
@@ -1020,18 +1022,38 @@ class OpenCodeBackend:
         """Run host verification with OpenCode fix passes.
 
         Returns (failure, log, passes, changed, security block of the last scan, verification evidence).
+
+        When the repository runs CI on its pull requests, the run after a fix pass is a targeted
+        re-check (``recheck.plan_recheck``): only what failed and what the fix touched. Its evidence
+        sits beside the full run's under ``recheck``. Without CI, or when CI is unknown, every pass
+        re-runs everything.
         """
         fix_passes_used = 0
         verify_logs: list[str] = []
         base_ref = f"origin/{request.base_branch}" if request.base_branch else None
         reverted: list[str] = []
+        targeted_ok = request.repo_has_pr_ci is True and not quick and check_changeset
+        previous = None  # the last VerifyResult, which the fix pass after it tried to fix
+        before_fix: dict[str, str] | None = None  # content of the changed files before that fix pass
+        full_evidence: dict[str, Any] = {}
+        rechecks: list[dict[str, Any]] = []
         while True:
-            progress.detail(check_label if not fix_passes_used else f"{check_label} after fix pass {fix_passes_used}")
             reverted = sorted({*reverted, *self._revert_undeclared(repo_dir, request)})
             strays = stop_stray_processes(repo_dir)
             if strays:
                 log_event("coding_stray_processes_stopped", work_order_id=request.work_order_id, processes=strays)
             changed = list_changed_files(repo_dir, base_ref=base_ref, runner=self.runner)
+            plan = None
+            if targeted_ok and previous is not None and before_fix is not None:
+                plan = plan_recheck(
+                    repo_dir, previous, changed_by_fix(repo_dir, before_fix, changed), fix_pass=fix_passes_used
+                )
+            if not fix_passes_used:
+                progress.detail(check_label)
+            elif plan is not None:
+                progress.detail(f"re-checking failed tests after fix pass {fix_passes_used}")
+            else:
+                progress.detail(f"{check_label} after fix pass {fix_passes_used}")
             deps_log = (
                 install_declared_dependencies(test_env, repo_dir, runner=self.runner)
                 if test_env is not None
@@ -1047,12 +1069,20 @@ class OpenCodeBackend:
                 base_ref=base_ref,
                 test_env=test_env,
                 quick=quick,
+                targeted=plan,
             )
             verify_logs.append(
                 "\n".join(part for part in [deps_log, verify.summary, verify.log_tail] if part)
             )
+            if plan is None:
+                full_evidence, rechecks = verification_evidence(verify), []
+                evidence = full_evidence
+            else:
+                rechecks.append(verification_evidence(verify))
+                evidence = with_targeted_recheck(full_evidence, rechecks)
+            previous = verify
             if verify.ok:
-                return None, log, fix_passes_used, changed, verify.security, verification_evidence(verify)
+                return None, log, fix_passes_used, changed, verify.security, evidence
             if "out_of_memory" in verify.reasons:
                 # A fix pass cannot make the build fit; the runner requeues the job with more memory.
                 return (
@@ -1066,13 +1096,13 @@ class OpenCodeBackend:
                         error="out_of_memory: the kernel killed a host verification command for memory; "
                         "the job is retried with more memory",
                         security=verify.security,
-                        verification=verification_evidence(verify),
+                        verification=evidence,
                     ),
                     log,
                     fix_passes_used,
                     changed,
                     verify.security,
-                    verification_evidence(verify),
+                    evidence,
                 )
             # The agent cannot install host toolchains; fix passes would only burn budget.
             toolchain_only = all(r.startswith("missing_toolchain:") for r in verify.reasons)
@@ -1095,27 +1125,29 @@ class OpenCodeBackend:
                             + f"; fix_passes_used={fix_passes_used}"
                         ),
                         security=verify.security,
-                        verification=verification_evidence(verify),
+                        verification=evidence,
                     ),
                     log,
                     fix_passes_used,
                     changed,
                     verify.security,
-                    verification_evidence(verify),
+                    evidence,
                 )
             if self._out_of_time(request):
                 stopped = self._time_limit_result(
                     repo_dir, request, branch, f"fix pass {fix_passes_used + 1}",
                     log="\n".join([log, *verify_logs])[-8000:], log_path=log_path,
                 )
-                return stopped, log, fix_passes_used, changed, verify.security, verification_evidence(verify)
+                return stopped, log, fix_passes_used, changed, verify.security, evidence
             progress.detail(f"fixing test failures (pass {fix_passes_used + 1})")
             fix_prompt = build_verification_fix_prompt(
                 request.work_order_id,
                 verify,
                 skills_materialized=skills_materialized,
                 reverted_paths=reverted,
+                targeted_recheck=targeted_ok,
             )
+            before_fix = file_digests(repo_dir, changed) if targeted_ok else None
             fix_cmd = build_opencode_command(
                 binary=binary,
                 repo_dir=repo_dir,
@@ -1134,7 +1166,7 @@ class OpenCodeBackend:
             fix_passes_used += 1
             blocked = self._blocked_result(request, branch, list_changed_files(repo_dir, runner=self.runner), log, log_path)
             if blocked is not None:
-                return blocked, log, fix_passes_used, changed, verify.security, verification_evidence(verify)
+                return blocked, log, fix_passes_used, changed, verify.security, evidence
             if fix_completed.returncode == 0:
                 self._checkpoint(repo_dir, request, branch, f"after fix pass {fix_passes_used}")
             fix_log = "\n".join(
@@ -1170,13 +1202,13 @@ class OpenCodeBackend:
                             + f"; fix_passes_used={fix_passes_used}"
                         ),
                         security=verify.security,
-                        verification=verification_evidence(verify),
+                        verification=evidence,
                     ),
                     log,
                     fix_passes_used,
                     changed,
                     verify.security,
-                    verification_evidence(verify),
+                    evidence,
                 )
 
     def _head_sha(self, repo_dir: Path) -> str:
@@ -1616,7 +1648,9 @@ class OpenCodeBackend:
             # Keep the full run's evidence for the gates, with the re-check of the fix beside it; a full
             # re-run (no CI) replaces it.
             security = new_security
-            verification = {**(verification or {}), "recheck": new_verification} if quick else new_verification
+            # A targeted re-check after a verification fix pass already holds "recheck".
+            key = "review_recheck" if ((verification or {}).get("recheck") or {}).get("targeted") else "recheck"
+            verification = {**(verification or {}), key: new_verification} if quick else new_verification
             rounds.append({"status": "fixed", **review})
         return rounds, log, changed, security, verification
 

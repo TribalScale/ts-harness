@@ -439,6 +439,25 @@ class SharedStateContractTests(unittest.TestCase):
         runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
         self.assertEqual(runner[name], f"${{{name}:-}}")
 
+    def test_worker_size_preset_flows_from_instance_env_to_the_launcher_and_runner(self):
+        # CODING_WORKER_SIZE=standard|large|xlarge sets the install's default worker without Terraform.
+        name = "CODING_WORKER_SIZE"
+        common = COMMON.read_text()
+        keys = common[common.index("INSTANCE_ENV_KEYS=("):common.index("instance_env_path()")]
+        compose_env = common[common.index("run_docker_compose_as_admin()"):common.index("with_runtime_replicas()")]
+        self.assertIn(f"    {name}\n", keys)
+        self.assertIn(f'{name}="${{{name}:-}}"', compose_env)
+        phase = (REPO_ROOT / "scripts" / "phases" / "12-compose-up.sh").read_text()
+        self.assertIn(f'echo "export {name}=', phase)
+        self.assertIn(f":${{{name}:-}}", phase[phase.index("CODING_FINGERPRINT="):].splitlines()[0])
+        launcher = _compose("docker-compose.coding-jobs.yml")["services"]["coding-launcher"]["environment"]
+        self.assertEqual(launcher[name], f"${{{name}:-}}")
+        # Blank by default, so the preset (or the launcher's own 2 CPUs / 2 GB) applies.
+        self.assertEqual(launcher["CODING_WORKER_CPUS"], "${CODING_WORKER_CPUS:-}")
+        self.assertEqual(launcher["CODING_WORKER_MEMORY"], "${CODING_WORKER_MEMORY:-}")
+        runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
+        self.assertEqual(runner[name], f"${{{name}:-}}")
+
     def test_intake_text_limits_flow_from_runtime_config_to_both_containers(self):
         common = COMMON.read_text()
         keys = common[common.index("INSTANCE_ENV_KEYS=("):common.index("instance_env_path()")]

@@ -85,6 +85,12 @@ class VerifyResult:
     screenshots: list[str] = field(default_factory=list)
     # One per design frame the work order names: its scenario's last state at the frame's size.
     frame_captures: list[dict[str, Any]] = field(default_factory=list)
+    # What failed, for a targeted re-check after the fix (recheck.plan_recheck): {"unit": {"files"}, "bdd": {...}}.
+    test_failures: dict[str, Any] = field(default_factory=dict)
+    # This run was a targeted re-check: what it ran (recheck.RecheckPlan as a dict).
+    recheck: dict[str, Any] = field(default_factory=dict)
+    # Workers the test runs were told to use (None: not told, TS_HARNESS_TEST_WORKERS=off).
+    test_workers: int | None = None
 
 
 _EVIDENCE_TAIL = 700
@@ -104,7 +110,13 @@ def _check_record(label: str, command: list[str], result: subprocess.CompletedPr
 
 def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
     """What the host ran and how it ended, for the review and QA gates."""
+    extra: dict[str, Any] = {}
+    if verify.recheck:
+        extra["targeted"] = dict(verify.recheck)
+    if verify.test_workers:
+        extra["test_workers"] = verify.test_workers
     return {
+        **extra,
         "result": "passed" if verify.ok else "failed",
         "reasons": list(verify.reasons),
         "checks": list(verify.checks),
@@ -119,16 +131,71 @@ def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
     }
 
 
-def verification_summary(evidence: dict[str, Any] | None) -> str:
-    """Plain-text form of ``verification_evidence`` for the QA prompt."""
-    if not evidence:
-        return ""
-    lines = [f"Host verification {evidence.get('result')} on the final commit's worktree."]
-    for check in evidence.get("checks") or []:
+def _check_lines(checks: list[dict[str, Any]]) -> list[str]:
+    lines: list[str] = []
+    for check in checks or []:
+        if check.get("skipped"):
+            lines.append(f"- {check.get('check')}: not re-run ({check.get('skipped')})")
+            continue
         lines.append(f"- {check.get('check')}: `{check.get('command')}` exit {check.get('exit_code')}")
         tail = str(check.get("output_tail") or "").strip()
         if tail:
             lines.append("  output (end): " + tail.replace("\n", "\n  "))
+    return lines
+
+
+def recheck_heading(recheck: dict[str, Any]) -> str:
+    """How a targeted re-check is introduced in the QA prompt and the PR body."""
+    fix_pass = (recheck.get("targeted") or {}).get("fix_pass")
+    after = f" after fix pass {fix_pass}" if fix_pass else " after the fix"
+    return (
+        f"Targeted re-check{after}: only the checks and tests that failed, the tests related to the files "
+        "the fix changed, and the static checks and security scan; CI runs the full suite on the pull request."
+    )
+
+
+def with_targeted_recheck(full: dict[str, Any], rechecks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The full run's evidence with the targeted re-checks after its fix passes beside it.
+
+    The top level keeps the full run's checks (as the pre-push review's quick re-check does) and
+    takes the outcome, screenshots, frame captures and coverage of the last re-check, which is what
+    the pushed commit was verified with. ``recheck.checks`` holds each check's latest re-run: a
+    check one re-check ran and a later one kept stays as it ran.
+    """
+    last = rechecks[-1]
+    merged: list[dict[str, Any]] = []
+    for evidence in rechecks:
+        checks = [c for c in evidence.get("checks") or [] if isinstance(c, dict)]
+        ran = {c.get("check") for c in checks if not c.get("kept")}
+        merged = [c for c in merged if c.get("check") not in ran]
+        have = {c.get("check") for c in merged}
+        merged += [c for c in checks if not c.get("kept") or c.get("check") not in have]
+    recheck = {**last, "checks": merged, "passes": len(rechecks)}
+    return {
+        **full,
+        "result": last.get("result"),
+        "reasons": list(last.get("reasons") or []),
+        "screenshots": list(last.get("screenshots") or full.get("screenshots") or []),
+        "frame_captures": list(last.get("frame_captures") or full.get("frame_captures") or []),
+        "coverage": dict(last.get("coverage") or full.get("coverage") or {}),
+        "full_run": {"result": full.get("result"), "reasons": list(full.get("reasons") or [])},
+        "recheck": recheck,
+    }
+
+
+def verification_summary(evidence: dict[str, Any] | None) -> str:
+    """Plain-text form of ``verification_evidence`` for the QA prompt."""
+    if not evidence:
+        return ""
+    recheck = evidence.get("recheck") if isinstance(evidence.get("recheck"), dict) else {}
+    targeted = bool(recheck.get("targeted"))
+    lines = [f"Host verification {evidence.get('result')} on the final commit's worktree."]
+    if targeted:
+        lines.append("Full run (before the fix):")
+    lines.extend(_check_lines(evidence.get("checks") or []))
+    if targeted:
+        lines.append(recheck_heading(recheck))
+        lines.extend(_check_lines(recheck.get("checks") or []))
     if evidence.get("skipped"):
         lines.append("Not run: " + ", ".join(evidence["skipped"]) + " (not required for this repo or work order).")
     lines.extend(coverage_summary(evidence.get("coverage")))
@@ -477,6 +544,7 @@ def verify_implementation(
     test_env: TestEnvironment | None = None,
     integration_runner=run_integration,
     quick: bool = False,
+    targeted: Any = None,
 ) -> VerifyResult:
     """Run the repository's checks on the change.
 
@@ -484,7 +552,13 @@ def verify_implementation(
     verification already passed, so it runs the tests related to the changed files, the static
     checks and the security scan, and leaves BDD (unless a feature changed), the integration
     suite and coverage to the full run and CI.
+
+    ``targeted`` (a ``recheck.RecheckPlan``) is the re-check after a verification fix pass when CI
+    runs the full suite: only what failed, plus what the fix touched (see ``recheck``).
     """
+    from ts_harness.implementation import recheck as rc
+    from ts_harness.implementation.test_parallelism import append_tool_args, test_workers, with_test_workers
+
     reasons: list[str] = []
     warnings: list[str] = []
     logs: list[str] = []
@@ -499,6 +573,11 @@ def verify_implementation(
     skipped_bdd = False
     python = test_env.python if test_env is not None else "python3"
     env = test_env.merged_env() if test_env is not None else None
+    test_failures: dict[str, Any] = {}
+    workers = test_workers(env if env is not None else os.environ)
+    if workers and env is not None:
+        # A Playwright config can read it (templates/react-web does) when the command cannot be told.
+        env.setdefault("PLAYWRIGHT_WORKERS", str(workers))
 
     def blocked(command: list[str]) -> bool:
         """Add a reason and skip the run when the command cannot be trusted or started."""
@@ -560,21 +639,38 @@ def verify_implementation(
                 warnings.append(f"regenerated {', '.join(item['changed'])} ({item['command']}), as CI checks")
 
     unit_ran = False
+    unit_kept = False
     if behavioral:
         unit_command = detect_unit_test_command(repo_dir, python=python)
-        related = related_tests_command(repo_dir, changed_files, force=quick) if unit_command is not None else None
-        if related is not None:
-            unit_command = related
-            warnings.append(
-                "quick re-check: host ran the tests related to the changed files; CI runs the full suite" if quick
-                else "large repo: host ran the tests related to the changed files; CI runs the full suite"
-            )
-        if unit_command is None:
+        related = None
+        if unit_command is not None and targeted is not None and targeted.unit == "skip":
+            unit_kept = True
+            checks.append({"check": "unit", "command": " ".join(unit_command), "kept": True,
+                           "skipped": "passed before the fix, which changed no code it tests"})
+        elif unit_command is not None and targeted is not None and targeted.unit == "targeted":
+            related = related_tests_command(repo_dir, [*targeted.unit_files, *targeted.fix_changed], force=True)
+            if related is not None:
+                unit_command = related
+                warnings.append("targeted re-check: host ran the failed unit tests and those related to the fix; CI runs the full suite")
+            else:
+                warnings.append("targeted re-check: the unit tests could not be narrowed, the whole suite ran")
+        elif unit_command is not None:
+            related = related_tests_command(repo_dir, changed_files, force=quick)
+            if related is not None:
+                unit_command = related
+                warnings.append(
+                    "quick re-check: host ran the tests related to the changed files; CI runs the full suite" if quick
+                    else "large repo: host ran the tests related to the changed files; CI runs the full suite"
+                )
+        if unit_kept:
+            pass
+        elif unit_command is None:
             reasons.append("no_test_runner")
             skipped_unit = True
         elif blocked(unit_command):
             skipped_unit = True
         else:
+            unit_command = with_test_workers(repo_dir, unit_command, "unit", workers)
             unit_result = _run_command(runner, unit_command, repo_dir, env=env)
             unit_ran = True
             logs.append(_format_command_log("unit", unit_command, unit_result))
@@ -582,6 +678,9 @@ def verify_implementation(
             if unit_result.returncode != 0:
                 failed_logs.add(len(logs) - 1)
                 reasons.append("unit_tests_failed")
+                test_failures["unit"] = {
+                    "files": rc.failed_unit_files("\n".join(p for p in (unit_result.stdout, unit_result.stderr) if p), repo_dir)
+                }
     else:
         skipped_unit = True
 
@@ -603,18 +702,37 @@ def verify_implementation(
                 reasons.append("no_bdd_runner_or_features")
                 skipped_bdd = True
             elif bdd_in_unit and behavioral:
-                skipped_bdd = not unit_ran
+                skipped_bdd = not (unit_ran or unit_kept)
             elif blocked(bdd_command):
                 skipped_bdd = True
+            elif targeted is not None and targeted.bdd == "skip" and not bdd_in_unit:
+                # Passed in the run before the fix, and the fix changed no feature or step file.
+                bdd_passed_command = list(targeted.bdd_full_command or bdd_command)
+                checks.append({"check": "bdd", "command": " ".join(bdd_command), "kept": True,
+                               "skipped": "passed before the fix, which changed no feature or step file"})
             else:
-                bdd_result = _run_command(runner, bdd_command, repo_dir, env=env)
-                logs.append(_format_command_log("bdd", bdd_command, bdd_result))
-                checks.append(_check_record("bdd", bdd_command, bdd_result))
+                run_command = list(bdd_command)
+                if targeted is not None and targeted.bdd in {"last_failed", "files"} and not bdd_in_unit:
+                    args = ["--last-failed"] if targeted.bdd == "last_failed" else list(targeted.bdd_files)
+                    narrowed = append_tool_args(repo_dir, bdd_command, "playwright", args)
+                    if narrowed is not None:
+                        run_command = narrowed
+                        warnings.append("targeted re-check: host re-ran only the failed BDD scenarios; CI runs the full suite")
+                    else:
+                        warnings.append("targeted re-check: the BDD run could not be narrowed, the whole suite ran")
+                if not bdd_in_unit:
+                    run_command = with_test_workers(repo_dir, run_command, "bdd", workers) or run_command
+                started = rc.now()
+                bdd_result = _run_command(runner, run_command, repo_dir, env=env)
+                logs.append(_format_command_log("bdd", run_command, bdd_result))
+                checks.append(_check_record("bdd", run_command, bdd_result))
                 if bdd_result.returncode == 0:
                     bdd_passed_command = list(bdd_command)
                 if bdd_result.returncode != 0:
                     failed_logs.add(len(logs) - 1)
                     reasons.append("bdd_tests_failed")
+                    output = "\n".join(p for p in (bdd_result.stdout, bdd_result.stderr) if p)
+                    test_failures["bdd"] = rc.bdd_failure_info(repo_dir, output, started=started)
     else:
         skipped_bdd = True
 
@@ -631,7 +749,8 @@ def verify_implementation(
                 failed_logs.add(len(logs) - 1)
                 reasons.append(f"{label}_failed")
 
-    screenshots: list[str] = []
+    # A targeted re-check keeps the screenshots an earlier run of this job produced.
+    screenshots: list[str] = list(targeted.screenshots) if targeted is not None else []
     if ONBOARD_MARKER in work_order_body and changed_files is not None:
         from ts_harness.implementation.repo_onboarding import repo_has_e2e_suite
         from ts_harness.implementation.test_services import load_repo_config
@@ -639,10 +758,12 @@ def verify_implementation(
         declared = load_repo_config(repo_dir).get("integration")
         if repo_has_e2e_suite(repo_dir) and not (isinstance(declared, dict) and declared.get("command")):
             reasons.append("integration_suite_not_declared")
-    if test_env is not None and test_env.state_dir is not None:
+    if test_env is not None and test_env.state_dir is not None and not screenshots:
         shutil.rmtree(screenshots_dir(test_env), ignore_errors=True)
     plan = None
-    if test_env is not None and changed_files is not None and not quick:
+    if targeted is not None and not targeted.integration:
+        checks.append({"check": "integration", "kept": True, "skipped": "passed (or was covered by bdd) before the fix"})
+    elif test_env is not None and changed_files is not None and not quick:
         plan = integration_plan(repo_dir, services_running=test_env.services_running, changed_files=changed_files)
     if plan is not None and bdd_passed_command and same_suite_as_bdd(repo_dir, plan, bdd_passed_command):
         # The integration suite is the Gherkin suite the bdd check just passed (a playwright-bdd
@@ -753,7 +874,23 @@ def verify_implementation(
         coverage=coverage,
         screenshots=screenshots,
         frame_captures=frame_captures,
+        test_failures=test_failures,
+        recheck=_plan_record(targeted),
+        test_workers=workers,
     )
+
+
+def _plan_record(targeted: Any) -> dict[str, Any]:
+    if targeted is None:
+        return {}
+    return {
+        "fix_pass": targeted.fix_pass,
+        "unit": targeted.unit,
+        "bdd": targeted.bdd,
+        "integration": "re-run" if targeted.integration else "kept",
+        "fix_changed": list(targeted.fix_changed)[:50],
+        "notes": list(targeted.notes),
+    }
 
 
 def build_verification_fix_prompt(
@@ -762,6 +899,7 @@ def build_verification_fix_prompt(
     *,
     skills_materialized: bool = False,
     reverted_paths: list[str] | None = None,
+    targeted_recheck: bool = False,
 ) -> str:
     reasons = ", ".join(verify.reasons) if verify.reasons else "unknown"
     log = verify.log_tail or "(no verification log captured)"
@@ -778,7 +916,13 @@ def build_verification_fix_prompt(
         "Fixing runner/deps alone is not enough: deliver the work-order behavior with tests.",
         "Re-run only the failing tests and the tests of the files you change (`vitest related <files> --run`, "
         "the one failing feature with `npx playwright test -g \"<scenario>\"`), not the whole unit suite, the "
-        "whole BDD suite or the build: the host runs all of them again right after you.",
+        "whole BDD suite or the build: "
+        + (
+            "right after you the host re-runs the failed checks and tests, the tests related to the files you "
+            "change and the static checks, and CI runs the full suite on the pull request."
+            if targeted_recheck
+            else "the host runs all of them again right after you."
+        ),
     ]
     if reverted_paths:
         lines.append(

@@ -1694,7 +1694,10 @@ class WorkflowRunner:
         error = str(finished.get("error") or result.get("error") or "")
         if finished.get("status") == "succeeded" or not error.startswith("out_of_memory"):
             return False
-        current = int(finished.get("worker_memory_mb") or parse_memory(os.environ.get("CODING_WORKER_MEMORY") or "2g") // 2**20)
+        from ts_harness.coding.worker_size import default_memory_mb
+
+        # A job without its own sizing ran at the install's default (CODING_WORKER_MEMORY, else CODING_WORKER_SIZE).
+        current = int(finished.get("worker_memory_mb") or default_memory_mb(os.environ))
         cap = parse_memory(os.environ.get("CODING_WORKER_MAX_MEMORY") or "6g") // 2**20
         larger = min(current * 2, cap)
         if larger <= current:
