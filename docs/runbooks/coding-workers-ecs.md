@@ -229,6 +229,14 @@ owning team; admins and that team's managers change the rest.
 | Registry **Test** shows "request failed: ConnectTimeout" | Host cannot reach the egress proxy | Check the proxy security group admits 3128 from the host security group |
 | Cancelled job keeps running for a minute | Launcher stops tasks on its next tick (about 5 s) once it sees the job cancelled | None; the task gets `StopTask` with reason "coding job cancelled or lost" |
 
+**Leftover workers.** Nothing on the AWS side bounds how long a task may live, so the launcher stops every worker that should no longer be running, on each tick (also for local Docker workers):
+
+- a cancelled or lost job's worker, for jobs finished within `CODING_STOP_LOOKBACK_HOURS` (default 168, a week), so a launcher that was down or held for hours still catches up;
+- a succeeded or failed job's worker still running 10 minutes after its result (the worker did not exit);
+- a running job's worker started more than the job time limit (`CODING_JOB_MAX_RUNTIME_SECONDS`) plus 30 minutes ago.
+
+Each stop logs `coding_job_worker_stopped` with a `reason` (`cancelled_or_lost`, `did_not_exit`, `over_time_limit`). A worker found already gone is looked up once per launcher process. To check by hand, describe the task IDs stored on the jobs (`coding_jobs.runner_ref`): ECS forgets a stopped task about an hour after it stops, so any task it still describes as running is a leftover.
+
 Redeploys wait for running ECS jobs, as well as host containers, before they
 restart the memory API. Their heartbeats and results go through it.
 

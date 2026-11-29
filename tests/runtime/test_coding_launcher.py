@@ -145,8 +145,9 @@ class FakeMemory:
         self.launches.append((job_id, runner_ref, error) + (("retry",) if retryable else ()))
 
     def list_coding_jobs(self, **kwargs):
-        self.list_kwargs = kwargs
-        return self.finished
+        self.list_calls = getattr(self, "list_calls", []) + [kwargs]
+        wanted = set(str(kwargs.get("status") or "").split(","))
+        return [job for job in self.finished if job.get("status") in wanted]
 
     def acquire_service_lease(self, name, *, holder, ttl_seconds):
         self.lease_calls += 1
@@ -198,7 +199,57 @@ class LauncherTickTests(unittest.TestCase):
         result = launcher_tick(memory, launcher, max_running=3)
         self.assertEqual(result["stopped"], ["x"])
         self.assertEqual(launcher.stopped, ["c-x"])
-        self.assertEqual(memory.list_kwargs["status"], "cancelled,lost")
+        cancelled = next(c for c in memory.list_calls if c["status"] == "cancelled,lost")
+        self.assertEqual(cancelled["finished_within"], 168 * 3600)  # a week, not an hour
+
+    def test_a_week_old_lost_job_whose_worker_still_runs_is_stopped(self):
+        # The launcher was down or held for hours: the old one-hour window missed these.
+        memory = FakeMemory(finished=[{"id": "old", "status": "lost", "runner_ref": "c-old", "launcher": "local",
+                                       "finished_at": "2026-01-01T00:00:00+00:00"}])
+        launcher = FakeLauncher(running={"c-old"})
+        self.assertEqual(launcher_tick(memory, launcher, max_running=3)["stopped"], ["old"])
+
+    def test_a_finished_job_whose_worker_did_not_exit_is_stopped_after_the_grace(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        finished = [
+            {"id": "hung", "status": "succeeded", "runner_ref": "c-hung", "launcher": "local",
+             "finished_at": (now - timedelta(minutes=20)).isoformat()},
+            {"id": "fresh", "status": "failed", "runner_ref": "c-fresh", "launcher": "local",
+             "finished_at": (now - timedelta(minutes=2)).isoformat()},
+        ]
+        launcher = FakeLauncher(running={"c-hung", "c-fresh"})
+        result = launcher_tick(FakeMemory(finished=finished), launcher, max_running=3)
+        self.assertEqual(result["stopped"], ["hung"])  # the fresh one may still be exiting
+
+    def test_a_worker_running_past_the_time_limit_is_stopped(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        running = [
+            {"id": "long", "status": "running", "runner_ref": "c-long", "launcher": "local",
+             "started_at": (now - timedelta(hours=6)).isoformat()},
+            {"id": "ok", "status": "running", "runner_ref": "c-ok", "launcher": "local",
+             "started_at": (now - timedelta(hours=1)).isoformat()},
+        ]
+        launcher = FakeLauncher(running={"c-long", "c-ok"})
+        with unittest.mock.patch.dict("os.environ", {"CODING_JOB_MAX_RUNTIME_SECONDS": str(4 * 3600)}):
+            result = launcher_tick(FakeMemory(finished=running), launcher, max_running=3)
+        self.assertEqual(result["stopped"], ["long"])
+
+    def test_a_worker_found_gone_is_looked_up_once(self):
+        from ts_harness.coding import launcher as launcher_mod
+
+        launcher_mod._confirmed_gone.pop("local", None)
+        memory = FakeMemory(finished=[{"id": "x", "status": "cancelled", "runner_ref": "c-x", "launcher": "local"}])
+        launcher = FakeLauncher()
+        looked: list[str] = []
+        launcher.describe = lambda ref: looked.append(ref) or "exited"
+        launcher_tick(memory, launcher, max_running=3)
+        launcher_tick(memory, launcher, max_running=3)
+        self.assertEqual(looked, ["c-x"])
+        launcher_mod._confirmed_gone.pop("local", None)
 
     def test_loop_ticks_only_while_holding_the_lease(self):
         memory = FakeMemory()
