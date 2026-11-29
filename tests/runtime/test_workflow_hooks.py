@@ -594,6 +594,19 @@ class WorkflowHookTests(unittest.TestCase):
         self.assertNotIn("qa_feedback", payload)
 
     @patch("ts_harness.workflows.hooks.revise_on_reject.create_tasks_bulk")
+    def test_a_revision_does_not_inherit_a_decision_flag_or_the_arbiters_record(self, mock_bulk):
+        # Copied, they kept the running revision in the Inbox and counted the arbiter's actions twice.
+        mock_bulk.side_effect = [["deliver-4"], ["checks-2"], ["precheck-2"], ["review-2"], ["finalize-2"], ["qa-2"], ["fresh-2"], ["merge-2"]]
+        gate = {"id": "qa-3", "step_name": "qa_gate", "status": "blocked", "created_at": "2026-01-04"}
+        last = self._deliver(3, _awaiting_human_decision={"reason": "failed_run", "since": "2026-01-03"},
+                             _arbiter={"actions": [{"action": "revise"}], "label": "Arbiter handed off"})
+        result = revise_on_reject.handle(self._budget_ctx([self._deliver(1), self._deliver(2), last, gate]))
+        self.assertEqual(result["status"], "revising")
+        payload = mock_bulk.call_args_list[0].kwargs["tasks"][0]["input"]
+        self.assertNotIn("_awaiting_human_decision", payload)
+        self.assertNotIn("_arbiter", payload)
+
+    @patch("ts_harness.workflows.hooks.revise_on_reject.create_tasks_bulk")
     def test_budgeted_revision_limit_counts_only_its_budget(self, mock_bulk):
         gate = {"id": "qa-3", "step_name": "qa_gate", "status": "blocked", "created_at": "2026-01-04"}
         tasks = [

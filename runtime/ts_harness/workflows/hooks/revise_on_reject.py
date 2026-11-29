@@ -30,7 +30,11 @@ def select_block_case(config: dict[str, Any], error: str) -> dict[str, Any]:
 
 _REVISION_ONLY_KEYS = frozenset(
     {"_revision_budget", "_revision_source", "refresh", "qa_feedback", "review_feedback", "revision_files",
-     "_guided", "_guidance", "coding_model", "_auto_grant", "_triage", "_arbitration"}
+     "_guided", "_guidance", "coding_model", "_auto_grant", "_triage", "_arbitration",
+     # The step being revised was waiting for a decision and the arbiter may have judged it; the
+     # revision is a new attempt. Copying these left it in the Inbox while it ran, and counted the
+     # arbiter's actions twice (the old task keeps its own record).
+     "_awaiting_human_decision", "_arbiter"}
 )
 # Gates whose verdicts can contradict each other. When the revisions they ask for alternate
 # (review, QA, review), they are pulling the code in opposite directions, usually because the

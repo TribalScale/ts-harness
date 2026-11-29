@@ -96,6 +96,8 @@ def _public(row: dict[str, Any], *, spec: bool = False) -> dict[str, Any]:
     row_spec = row.get("spec") if isinstance(row.get("spec"), dict) else {}
     if row_spec.get("model"):
         job["model"] = str(row_spec["model"])
+    # Whether the job has a pre-push reviewer (TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off: no).
+    job["pre_push_review"] = bool(row_spec.get("review_model"))
     if isinstance(row_spec.get("versions"), dict):
         # Run tagging (ts_harness.improvement.versions): what the job ran with, for metrics.
         job["versions"] = row_spec["versions"]

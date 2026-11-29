@@ -174,8 +174,15 @@ class ArbitrateOneTests(unittest.TestCase):
         self.assertEqual(out["handed_off"], "Harness issue")
 
     def test_if_acting_fails_the_step_is_labelled_and_the_action_not_counted(self):
-        _out, _engine, saved, _ = self.run_one(_verdict(), decide_error=ValueError("step is not waiting for a decision"))
+        _out, _engine, saved, _ = self.run_one(_verdict(), decide_error=RuntimeError("memory API unavailable"))
         self.assertEqual(saved["label"], "Arbiter handed off")
+        self.assertEqual(saved["actions"], [])
+
+    def test_a_step_that_moved_on_before_it_acted_is_not_handed_off(self):
+        # An automatic retry restarted the step while the arbiter judged it: nobody needs to look.
+        out, _engine, saved, _ = self.run_one(_verdict(), decide_error=ValueError(sa.STEP_MOVED_ON))
+        self.assertEqual(out, {"task_id": "t-1", "skipped": "moved_on"})
+        self.assertEqual(saved["label"], "")
         self.assertEqual(saved["actions"], [])
 
     def test_an_override_posts_its_reasoning_on_the_pr(self):

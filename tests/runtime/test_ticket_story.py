@@ -95,6 +95,15 @@ class TicketStoryTests(unittest.TestCase):
                          ("Revision 1", "Opus", "verification", "fixing test failures (pass 1)"))
         self.assertEqual(run["done"], {"setup": 5, "coding": 300})
         self.assertEqual(run["seconds"], 39 * 60)
+        self.assertTrue(run["pre_push_review"])  # a listing without the flag keeps the row
+
+    def test_a_run_without_a_pre_push_reviewer_says_so(self):
+        memory = MagicMock()
+        listed = jobs()
+        listed[1] = {**listed[1], "pre_push_review": False}
+        memory.list_coding_jobs.return_value = listed
+        run = ts.ticket_story(memory, {"id": "wf-1", "tasks": tasks()}, now=NOW)["current_run"]
+        self.assertFalse(run["pre_push_review"])
 
     def test_totals_count_the_wait_for_a_person_not_code_review(self):
         totals = {t["category"]: t["seconds"] for t in story()["totals"]}

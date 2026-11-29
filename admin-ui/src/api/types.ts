@@ -1063,6 +1063,8 @@ export interface CurrentRun {
   detail: string;
   done: Record<string, number>;
   steps?: Record<string, StepTiming[]>;
+  /** False when the job has no pre-push reviewer: the card leaves that row out. */
+  pre_push_review?: boolean;
 }
 
 export interface StepTiming {

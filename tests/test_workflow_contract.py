@@ -397,6 +397,10 @@ class WorkflowContractTests(unittest.TestCase):
         for clause in ("NOT LIKE 'awaiting\\_external:%%'", "NOT LIKE 'awaiting\\_tool\\_approval:%%'",
                        "NOT LIKE 'stopped\\_by\\_human:%%'"):
             self.assertIn(clause, flat)
+        # A step waiting for its coding job or CI is left out even with a decision flag on it.
+        waits = "AND COALESCE(t.error, '') NOT LIKE 'awaiting\\_external:%%' AND COALESCE(t.error, '') NOT LIKE 'awaiting\\_tool\\_approval:%%' AND ("
+        self.assertIn(waits, flat)
+        self.assertLess(flat.index(waits), flat.index("t.input ->> '_awaiting_human_decision' IS NOT NULL"))
 
     def test_resume_blocked_task_rejects_a_task_that_is_not_stuck(self):
         gateway = load_gateway()

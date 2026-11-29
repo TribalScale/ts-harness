@@ -182,6 +182,9 @@ def _coding_events(task: dict[str, Any], revision: int, jobs: list[dict[str, Any
             event["status"] = "running"
             event["progress"] = job.get("progress") if isinstance(job.get("progress"), dict) else None
             event["started_at"] = _iso(started)
+            # No reviewer on the job (TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off, or not an implement run):
+            # the card leaves out the pre-push review row. Older listings without the flag keep it.
+            event["pre_push_review"] = bool(job.get("pre_push_review", True))
         elif status == "succeeded" and result.get("ok"):
             event["status"] = "ok"
             event["outcome"] = "Pushed to the PR" if revision else "Opened the PR"
@@ -392,6 +395,7 @@ def current_run(events: list[dict[str, Any]], now: datetime) -> dict[str, Any] |
         "detail": str(progress.get("detail") or ""),
         "done": progress.get("done") if isinstance(progress.get("done"), dict) else {},
         "steps": progress.get("steps") if isinstance(progress.get("steps"), dict) else {},
+        "pre_push_review": running.get("pre_push_review", True),
     }
 
 
