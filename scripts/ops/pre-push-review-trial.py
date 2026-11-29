@@ -11,7 +11,7 @@ variant (``gate_inputs`` since the reviewer gets the gate's inputs, ``gate_rubri
 ``legacy`` before the trial) and the code review gate's first
 verdict. The decision rule agreed for the trial: after at least ``--sample`` gate_rubric tickets,
 fewer than ``--min-passes`` first-try passes means the pre-push review is turned off
-(``TS_HARNESS_PRE_PUSH_REVIEW_ROUNDS=0``).
+(``TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off``; ``ROUNDS=0`` still runs one review, only without fixes).
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def main() -> int:
     else:
         print(
             f"\nDecision: turn the pre-push review off ({passes}/{len(trial)} passed the gate first time, "
-            f"below {args.min_passes}/{args.sample}). Set TS_HARNESS_PRE_PUSH_REVIEW_ROUNDS=0."
+            f"below {args.min_passes}/{args.sample}). Set TS_HARNESS_PRE_PUSH_REVIEW_MODEL=off."
         )
     return 0
 
