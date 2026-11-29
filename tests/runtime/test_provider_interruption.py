@@ -15,6 +15,12 @@ class DetectionTests(unittest.TestCase):
         log = "$ node -e '...\nunexpected EOF\n\nError: The response was blocked by the provider's content filter\n"
         self.assertIn("content filter", provider_interruption(log))
 
+    def test_a_coloured_content_filter_line_counts(self):
+        # As OpenCode prints it: terminal colour codes before "Error:".
+        log = "        expect(errors).toEqual([]);\n\x1b[91m\x1b[1mError: \x1b[0mThe response was blocked by the provider's content filter\n"
+        found = provider_interruption(log)
+        self.assertEqual(found, "Error: The response was blocked by the provider's content filter")
+
     def test_overload_and_rate_limit_count(self):
         self.assertTrue(provider_interruption("Error: 529 overloaded_error"))
         self.assertTrue(provider_interruption("APIError: rate limit exceeded"))

@@ -220,6 +220,9 @@ _INTERRUPTION_MARKERS = (
     "internal server error", "529", "503", "502", "504",
 )
 _ERROR_LINE = re.compile(r"^\s*(?:error|apierror|providererror)\b[:\s]", re.IGNORECASE)
+# OpenCode colours its error lines ("\x1b[91m\x1b[1mError: \x1b[0mThe response was blocked ..."), so the
+# line did not start with "Error:" and a content filter stop was taken for a failed run.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\\\)")
 
 
 def provider_interruption(text: str, *, last_lines: int = 60) -> str:
@@ -228,7 +231,8 @@ def provider_interruption(text: str, *, last_lines: int = 60) -> str:
 
     Only OpenCode's own error lines near the end count, so a failing test that prints "503" does not.
     """
-    for line in reversed(str(text or "").splitlines()[-last_lines:]):
+    for raw in reversed(str(text or "").splitlines()[-last_lines:]):
+        line = _ANSI.sub("", raw)
         if _ERROR_LINE.match(line):
             lowered = line.lower()
             if any(marker in lowered for marker in _INTERRUPTION_MARKERS):
