@@ -101,6 +101,11 @@ def work_order_label(tasks: list[dict[str, Any]], workflow: dict[str, Any] | Non
 
 def mark_awaiting_human_decision(client: Any, task_id: str, tasks: list[dict[str, Any]], *, reason: str) -> None:
     stored = next((task for task in tasks if str(task.get("id")) == task_id), None)
+    try:  # the input as stored now, so the write keeps what changed since ``tasks`` was read
+        payload = client.get_workflow(str((stored or {}).get("workflow_id") or ""))
+        stored = next((t for t in payload.get("tasks") or [] if str(t.get("id")) == task_id), stored)
+    except Exception:  # noqa: BLE001 - fall back to the copy in hand
+        pass
     client.patch_task_input(task_id, {**_input(stored), HUMAN_DECISION_KEY: {"reason": reason, "since": _now()}})
 
 

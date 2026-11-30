@@ -95,7 +95,7 @@ The coding agent's dispute (it kept the code on purpose and says why), if any:
 
 Categories:
 - infrastructure: a cause outside the work (a lost or killed job, a service that was down, a timeout); running it again fixes it
-- harness_issue: a bug in the delivery harness or missing access/configuration (a repository it cannot read, a secret it lacks); running it again will not help and a harness operator must act
+- harness_issue: a bug in the delivery harness or missing access/configuration (a repository it cannot read, a secret it lacks); running it again will not help and a harness operator must act. Not when a run stopped because the fix needs files outside the ones a review named: that is agent_off_track, revise with guidance naming the files the fix needs (a revision you start may edit any file)
 - agent_off_track: the coding agent did work the ticket does not ask for, weakened a safety check, rewrote tests to pass, or keeps failing the same finding; a revision with precise guidance fixes it
 - reviewer_wrong: a blocking review finding contradicts the work order or a person's request, or the diff already fixes it.
   Also when the coding agent disputes a blocking finding with evidence that applying it makes an existing test fail or
@@ -403,8 +403,20 @@ def _recommendation(verdict: dict[str, Any] | None, decisions: list[str]) -> dic
 # --- acting -------------------------------------------------------------------------------------
 
 
+def _fresh_input(client: Any, task: dict[str, Any]) -> dict[str, Any]:
+    """The step's input as stored now. Judging takes a while; writing back the copy read before it
+    would undo what changed meanwhile (a retry clears the decision flag, and the old copy put it
+    back on a running step)."""
+    try:
+        payload = client.get_workflow(str(task.get("workflow_id") or ""))
+        current = next((t for t in payload.get("tasks") or [] if str(t.get("id")) == str(task["id"])), None)
+    except Exception:  # noqa: BLE001 - fall back to the copy in hand
+        current = None
+    return _input(current) if current is not None else _input(task)
+
+
 def _save(client: Any, task: dict[str, Any], rec: dict[str, Any]) -> None:
-    client.patch_task_input(str(task["id"]), {**_input(task), ARBITER_KEY: rec})
+    client.patch_task_input(str(task["id"]), {**_fresh_input(client, task), ARBITER_KEY: rec})
 
 
 def _comment_on_pr(pr_url: str, text: str) -> None:

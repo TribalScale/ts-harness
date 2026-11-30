@@ -364,6 +364,25 @@ def untouched_required_files(repo_dir: Path, work_order_body: str, base_ref: str
 
 
 ALREADY_CURRENT_FILE = ".ts-harness/already-current.json"
+# A review revision may change files beyond the ones the findings named; the agent gives a reason
+# for each here, and the pull request shows it beside the file (pr_description).
+EXTRA_FILES_FILE = ".ts-harness/extra-files.json"
+
+
+def extra_file_reasons(repo_dir: Path) -> dict[str, str]:
+    """``{path: reason}`` from ``.ts-harness/extra-files.json``."""
+    import json
+
+    try:
+        data = json.loads((Path(repo_dir) / EXTRA_FILES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    items = data if isinstance(data, list) else data.get("files") if isinstance(data, dict) else []
+    out: dict[str, str] = {}
+    for item in items or []:
+        if isinstance(item, dict) and str(item.get("path") or "").strip() and str(item.get("reason") or "").strip():
+            out[str(item["path"]).strip().lstrip("./")] = " ".join(str(item["reason"]).split())[:300]
+    return out
 
 
 def already_current_files(repo_dir: Path) -> dict[str, str]:
