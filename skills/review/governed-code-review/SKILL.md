@@ -7,7 +7,7 @@ allowed_agents: [review-agent]
 disable-model-invocation: false
 always_inline: true
 approval_status: approved
-version: 1.13.0
+version: 1.14.0
 ---
 
 # Governed Code Review
@@ -60,6 +60,18 @@ Then:
    a fixture, a type the change requires) is fine and needs no finding; work
    the order does not ask for, or puts Out of Scope, is a `major` `scope`
    finding naming the file and why it does not belong.
+   **Known failures on the base branch.** `input.prs[].known_base_failures`
+   lists tests that already fail on the unmodified base branch (identifier,
+   check, base SHA, date), found by the harness before the agent changed
+   anything. `input.prs[].base_branch_fixes` lists files the agent changed to
+   fix one of them, each with its reason (it starts `base-branch fix:`). A
+   change that fixes a known base failure (a test fixture that used
+   "yesterday" without pinning the clock, say) is **not** out of scope: do not
+   raise a `scope` finding on it or ask to revert it, because reverting breaks
+   the suite again. Judge only that the fix is minimal and correct; a fix that
+   rewrites more than the failing test needs is a `minor` finding, not a
+   revert. A test that still fails only because it fails on the base branch is
+   not a defect of this PR.
 5. If `input.refresh` is `true`, the PR was just updated with its base branch.
    Focus on the merge delta and any conflict resolution; do not re-review code
    that was already reviewed unless the merge changed it. When

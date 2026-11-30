@@ -314,6 +314,31 @@ Where things live, per delivery under `/workspace/dev-agent/coding-backend/<WO>-
 
 OpenCode runs with the same `PATH` and venv, so its own test runs match host verification. The agent-runtime image ships Go, Node.js LTS, JDK 21 with Maven and Gradle, Rust (minimal profile), make and gcc; bump versions with their checksums in `docker/Dockerfile.agent-runtime`.
 
+## Base-branch test baseline (known failures)
+
+Before the agent edits anything, a ticket's first coding run runs the repository's own unit and BDD commands (the same commands host verification detects, with the same test environment and workers) on the unmodified base commit, and commits nothing (`implementation/baseline.py`). Each failing test is run once more, unchanged: only those tests when the runner can select them (Playwright, Vitest and Jest by file, pytest by node id), else the whole check when it took under 3 minutes. A test that fails twice is a **known failure** (identifier, check, output excerpt, base SHA, date); one that passes the second time is **flaky**. Whatever the runs left in the worktree (reports, snapshots) is removed again.
+
+Cost: one unit plus BDD pass of the base, once per repository, base commit and date. The runtime caches the result in `runtime_kv` (`test-baseline` / `<repo>@<branch>`, newest 8 commit-and-date entries) and passes it to the next job's spec, so tickets on the same base on the same day skip it. A new date runs it again, which is how a test that only fails on some dates is caught. Revisions, refreshes and resumed runs never run it; they use the newest cached entry for the branch. Each command is capped at `TS_HARNESS_TEST_BASELINE_TIMEOUT` seconds (default 1200; a timed-out check records nothing). Any error is logged (`coding_test_baseline_failed`) and the run carries on without it. `TS_HARNESS_TEST_BASELINE=off` turns it off.
+
+How the known failures are used:
+
+- **Agent prompt**: the list, with "don't fix these unless the work order asks; if one blocks this work order's own checks, make the minimal fix and report it as a base-branch fix" (an entry in `.ts-harness/extra-files.json` whose reason starts `base-branch fix:`). Flaky tests are named too.
+- **Host verification**: a unit, BDD or integration check that fails only on known-failing tests is marked `result: known_failure` and is not a verification failure; one new failing test (or output whose failing tests can't be read) fails it as before. The fix prompt names them, and the targeted re-check treats them as passed.
+- **Pre-push review, code review, QA**: `verify_summary` and the PR body list them, and the PR body lists base-branch fixes. `review_precheck` adds `known_base_failures` and `base_branch_fixes` to each `input.prs` entry and rewrites the scope finding on a base-branch fix file. The skills (`governed-code-review` 1.14.0, `governed-qa-gate` 1.13.0) say a fix of a known failure is not out of scope and a known failure is not this ticket's defect.
+
+Failing tests are read from each runner's default output (`implementation/test_report.py`): Playwright and playwright-bdd failure headers and its `N flaky` block, Cucumber.js `Failures:`, behave `Failing scenarios:`, Vitest `FAIL file > test`, Jest `●` after `FAIL file`, pytest `FAILED`/`ERROR` lines. Identifiers carry no line numbers or project prefixes, so the base and the ticket name a test the same way.
+
+### Test health: bugs, flaky and date-dependent tests
+
+After each coding job the runtime records the run in `runtime_kv` `test-health` / `<repo>` (`implementation/test_health.py`): the baseline's per-test observations, flaky tests (the baseline's re-run, Playwright's own retry, or a test that passed after a fix pass that changed no file), and each test check's duration with its slowest tests.
+
+- **Date-dependent**: on the same base commit the test failed on some dates and passed on others; "weekends only" when every failing date was a Saturday or Sunday and it passed on a weekday.
+- **Bugs**: each known failure, date-dependent test, and test flaky in at least two runs gets one proposed bug, deduplicated by repository and test identifier, with the excerpt, base SHA, failing dates and whether it is flaky or date-dependent. It goes through the same path as nightly smoke failures: a `bug_to_jira_work_orders` program whose gates wait for a person before anything reaches Jira. At most 3 per run. Without Jira credentials, or with `TS_HARNESS_TEST_BASELINE_BUGS=off`, the bug is only recorded (`bug.status: recorded`).
+
+### Weekly test suite digest
+
+The `test-suite-digest` system job (checked daily, runs once a week) posts to the ops channel (as for ops alerts), per repository: the median full-pass duration per check per day and week over week (narrowed re-checks don't count), the slowest scenarios or test files the runner printed (Playwright `✓ ... (2.1s)`, Vitest and Jest per-file times, pytest `--durations`), and the flaky, date-dependent and known-failing tests with their bug state. When a check's full pass grew by more than `TS_HARNESS_SUITE_GROWTH_ALERT_PERCENT` (default 30; 0 turns the alert off) week over week, with at least two full passes each week, it also posts a `*TS Harness alerts*` line. `TS_HARNESS_TEST_HEALTH=off` turns off the store, the bugs and the digest. Re-run phase 15 to register the job.
+
 ## Review and QA after the base branch moves
 
 A merge into the base branch sends every open PR on it through refresh, CI, code review and QA again. `review_precheck` records a `diff_fingerprint` (each PR file's name, status and head blob sha). When it matches the fingerprint of the last code review or QA run that passed, the runner reuses that verdict (`carried_forward` in the step output, `verdict_carried_forward` in the runner log) instead of running the agent again; the `harness/qa` status is posted on the new head. CI still runs on the merged head. A conflict resolution, any change to a PR file (including one the base branch touched), a failed or blocked last verdict, or a human change request runs the agent. Set `TS_HARNESS_CARRY_FORWARD_VERDICTS=0` on the workflow runner to always rerun.

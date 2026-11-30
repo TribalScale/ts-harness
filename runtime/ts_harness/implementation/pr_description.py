@@ -96,6 +96,8 @@ def _check_table(checks: list[dict[str, Any]], repo_dir: Path | None) -> list[st
         code = check.get("exit_code")
         if check.get("kept"):
             result = "not re-run (passed before the fix)"
+        elif check.get("result") == "known_failure":
+            result = f"exit {code}: only tests that already fail on the base branch"
         else:
             result = "passed" if code == 0 else (f"exit {code}" if code is not None else "not run")
         lines.append(f"| {check.get('check')} | `{_short_command(str(check.get('command') or ''), repo_dir)}` | {result} |")
@@ -117,6 +119,15 @@ def _verification(verification: dict[str, Any], repo_dir: Path | None = None) ->
     if targeted:
         again = [c for c in recheck.get("checks") or [] if isinstance(c, dict)]
         lines += ["", recheck_heading(recheck), "", *_check_table(again, repo_dir)]
+    from ts_harness.implementation.verification import known_failure_lines
+
+    known = known_failure_lines(verification.get("known_failures"))
+    if known:
+        lines += ["", *known]
+    fixes = [f for f in verification.get("base_branch_fixes") or [] if isinstance(f, dict) and f.get("path")]
+    if fixes:
+        lines += ["", "Base-branch fixes (files changed to fix a test that already fails on the base branch):"]
+        lines += [f"- `{f['path']}`: {f.get('reason') or ''}" for f in fixes]
     return lines
 
 

@@ -950,6 +950,18 @@ def improvement_digest() -> dict[str, Any]:
         return {"status": "error", "error": str(exc)}
 
 
+def test_suite_digest() -> dict[str, Any]:
+    """Weekly per-repository test suite digest and growth alert (implementation/test_health.py)."""
+    from ts_harness.implementation.test_health import run_digest as run_suite_digest
+
+    try:
+        result = run_suite_digest()
+    except Exception as exc:  # noqa: BLE001 - never blocks anything: tried again tomorrow
+        logger.warning("test suite digest failed: %s", exc)
+        return {"status": "error", "error": str(exc)[:300]}
+    return {k: v for k, v in result.items() if k != "text"}
+
+
 def improvement_loop() -> dict[str, Any]:
     """Replay proposals offline, start canaries for those that pass, apply the canary stop rule."""
     from ts_harness.improvement.loop import run_loop
@@ -1000,6 +1012,7 @@ SYSTEM_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "review_finished_programs": review_finished_programs,
     "draft_failure_notes": draft_failure_notes,
     "improvement_digest": improvement_digest,
+    "test_suite_digest": test_suite_digest,
     "improvement_loop": improvement_loop,
     "retry_program_phases": lambda: _retry_program_phases(),
     "arbitrate_stuck_steps": lambda: _arbitrate_stuck_steps(),

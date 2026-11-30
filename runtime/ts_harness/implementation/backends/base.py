@@ -55,6 +55,9 @@ class CodingRequest:
     # Whether the repository runs CI on pull requests into the base branch (None: unknown). The
     # quick re-check after a pre-push review fix relies on CI running the full suite.
     repo_has_pr_ci: bool | None = None
+    # The runtime's cached base-branch test baselines for this repository and branch:
+    # {"entries": [...]} (implementation/baseline.py picks one or runs a new one).
+    test_baseline: dict[str, Any] | None = None
 
 
 def attribution_markdown(request: CodingRequest) -> str:
@@ -114,6 +117,10 @@ class CodingResult:
     out_of_scope_files: list[str] = field(default_factory=list)
     # A revision that kept the reviewed code on purpose: [{finding, reason}] (disputed_findings).
     disputed_findings: list[dict[str, Any]] = field(default_factory=list)
+    # The base branch's test results this run used or computed (implementation/baseline.py), for the
+    # runtime to cache, and tests seen flaky during the run ([{id, check, reason}]).
+    test_baseline: dict[str, Any] = field(default_factory=dict)
+    flaky_tests: list[dict[str, Any]] = field(default_factory=list)
 
 
 def security_markdown(security: dict[str, Any]) -> str:

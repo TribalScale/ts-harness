@@ -527,7 +527,7 @@ def run_coding_request(spec: dict[str, Any], *, record_refs: bool = True) -> dic
             pr_url=result.pr_url,
             work_order_id=spec.get("work_order_id") or "",
         )
-    return {
+    run = {
         "ok": result.ok,
         "branch": result.branch,
         "summary": result.summary,
@@ -550,12 +550,21 @@ def run_coding_request(spec: dict[str, Any], *, record_refs: bool = True) -> dic
         "opencode_timeline": _opencode_timeline(request.workspace_dir, started_ms),
         "out_of_scope_files": list(getattr(result, "out_of_scope_files", None) or []),
         "disputed_findings": list(getattr(result, "disputed_findings", None) or []),
+        # The base branch's test baseline and the tests seen flaky, for the runtime's test-health store.
+        "test_baseline": dict(getattr(result, "test_baseline", None) or {}),
+        "flaky_tests": list(getattr(result, "flaky_tests", None) or []),
         "mode": spec.get("mode") or "implement",
         "work_order_id": spec.get("work_order_id") or "",
         "repo_url": spec["repo_url"],
         "base_branch": spec["base_branch"],
         "provider": spec.get("provider") or "",
     }
+    if record_refs:
+        # In-process run: this process reaches runtime_kv (a worker's result is recorded by the runner).
+        from ts_harness.implementation import test_health
+
+        test_health.record_run_safely(run, tenant_id=str(spec.get("tenant_id") or "default"))
+    return run
 
 
 def worker_resources(verification: Any = None) -> dict[str, Any]:
