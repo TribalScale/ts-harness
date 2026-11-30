@@ -1549,6 +1549,43 @@ async def admin_ticket_story(request: Request) -> Response:
         return _json({"error": "could not build the ticket story"}, 500)
 
 
+async def admin_take_over(request: Request) -> Response:
+    """What a person needs to continue a ticket by hand: repo, PR branch, commands, findings, work order.
+
+    Read-only (ts_harness.workflows.take_over). ``task_id`` names the stuck step; without it the
+    step waiting for a decision is used. Same access as reading the ticket's program.
+    """
+    try:
+        _check_origin(request)
+        auth = _auth(request, {})
+        _require_admin(get_runtime(), auth, "view")
+    except AuthError as exc:
+        return _json({"error": str(exc)}, exc.status)
+    workflow_id = request.path_params["workflow_id"]
+    task_id = str(request.query_params.get("task_id") or "").strip()
+    memory = get_memory_client()
+    from ts_harness.workflows import live_view, take_over
+
+    try:
+        workflow = live_view._workflow(memory, workflow_id)
+    except Exception:  # noqa: BLE001
+        return _json({"error": "workflow not found"}, 404)
+    tasks = [t for t in workflow.get("tasks") or [] if isinstance(t, dict)]
+    if not tasks or str(workflow.get("tenant_id") or "default") != str(auth.tenant_id or "default"):
+        return _json({"error": "workflow not found"}, 404)
+    if task_id and task_id not in {str(t.get("id") or "") for t in tasks}:
+        return _json({"error": "step not found in this workflow"}, 404)
+    try:
+        _require_task_program_level(task_id or str(tasks[0].get("id") or ""), auth, "read", route="take_over")
+    except ProgramAccessDenied as exc:
+        return _json({"error": str(exc)}, exc.status)
+    try:
+        return _json(take_over.take_over(memory, workflow, task_id=task_id))
+    except Exception as exc:  # noqa: BLE001
+        log_event("admin_take_over_error", error=str(exc))
+        return _json({"error": "could not build the take-over details"}, 500)
+
+
 def _file_event_access(auth: Any, memory: Any) -> Callable[[str | None], bool]:
     """Who may see a run's file events: anyone who can read its program (admins for a run with none)."""
     cache: dict[str, bool] = {}
@@ -5120,6 +5157,7 @@ routes = [
     Route("/admin/workflows/gate-review", endpoint=admin_workflows_gate_review, methods=["GET"]),
     Route("/admin/workflows/approve", endpoint=admin_workflows_approve, methods=["POST"]),
     Route("/admin/workflows/decide", endpoint=admin_workflows_decide, methods=["POST"]),
+    Route("/admin/workflows/{workflow_id}/take-over", endpoint=admin_take_over, methods=["GET"]),
     Route("/admin/workflows/amend", endpoint=admin_workflows_amend, methods=["POST"]),
     Route("/admin/pause", endpoint=admin_pause_state, methods=["GET"]),
     Route("/admin/pause", endpoint=admin_pause, methods=["POST"]),

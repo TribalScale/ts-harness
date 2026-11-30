@@ -23,6 +23,7 @@ import { useMediaQuery } from "../layout/useMediaQuery";
 import { GateReview } from "../programs/GateReview";
 import { ProposalDetail } from "../live/ImprovementsPanel";
 import { PauseButton } from "../live/PauseControls";
+import { TakeOverPanel } from "./TakeOverPanel";
 
 const FILTERS: { key: "all" | InboxType; label: string }[] = [
   { key: "all", label: "All for me" },
@@ -770,6 +771,12 @@ export function InboxPage({
           <p>{reason}</p>
         </section>
         {renderArbiter(meta, decisions)}
+        {typeof meta.workflow_id === "string" && meta.workflow_id && (
+          <TakeOverPanel
+            workflowId={meta.workflow_id}
+            taskId={typeof meta.task_id === "string" ? meta.task_id : undefined}
+          />
+        )}
         {error && feedback && feedback !== error && (
           <section className="detail-card">
             <h3>Last attempt</h3>

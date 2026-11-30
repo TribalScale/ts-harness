@@ -125,6 +125,8 @@ def ticket_metrics(story: dict[str, Any], tasks: list[dict[str, Any]], outcome: 
         "gate_disagreed": disagreed,
         "cost_usd": cost,
         "strong_cost_usd": strong_cost,
+        # Coding workers' compute (an estimate at list prices), apart from the model cost above.
+        "compute_cost_usd": round(sum(float(e.get("compute_cost_usd") or 0) for e in runs), 2),
         "lost_jobs": sum(1 for e in runs if e.get("job_status") == "lost"),
         "merged_at": lv._iso(merged_at) if outcome == "merged" else "",
         "interventions": stepped_in,

@@ -3,7 +3,8 @@
 Each delivery program can have an LLM budget for its whole life. It is not
 monthly. A program's spend is the sum of `llm_usage.cost_usd` for that program:
 proxy calls, agent calls made directly, and the token usage coding jobs report
-(`result.usage[].cost_usd`). Team budgets ([team-budgets.md](team-budgets.md))
+(`result.usage[].cost_usd`), plus the coding workers' estimated compute cost
+unless it is excluded (see [Compute cost](#compute-cost)). Team budgets ([team-budgets.md](team-budgets.md))
 still apply on top: the team's monthly limit holds all of the team's work, and
 the program budget controls one program.
 
@@ -89,6 +90,87 @@ SELECT * FROM program_budget_alerts ORDER BY sent_at DESC LIMIT 20;
 
 The coding launcher's claim response has `held_by_program_budget`, the number
 of queued jobs it skipped for a program budget.
+
+## Compute cost
+
+Spend also counts what the coding workers cost to run (migration 059), next to
+the model cost. When a coding job ends (finished, failed, lost or cancelled)
+the memory API records on the job:
+
+```
+compute_cost_usd = billed seconds / 3600 x (vCPUs x vcpu_hour + memory GB x gb_hour)
+```
+
+- **Size**: what the worker reported (`result.worker`: CPUs and memory from
+  its cgroup), else the job's own size (the project's worker size, or an
+  out-of-memory retry's memory), else the install default
+  (`CODING_WORKER_CPUS` / `CODING_WORKER_MEMORY` / `CODING_WORKER_SIZE` if set
+  for the memory API, else the launcher's default: 2 vCPU / 4 GB on ECS, the
+  Terraform task default; 2 CPUs / 2 GB locally).
+- **Time**: `started_at` to `finished_at`. Queued time costs nothing. Cloud
+  workers are billed at least 60 seconds (Fargate's minimum). Image pull and
+  task start-up are not counted, so the figure is slightly low.
+- **Price**: ECS (any launcher other than `local`) uses `vcpu_hour` and
+  `gb_hour`; a local Docker worker uses `local_vcpu_hour` and
+  `local_gb_hour`, 0 by default because the host is a fixed cost.
+
+The defaults are AWS Fargate Linux/x86 on-demand us-east-1 **list prices**:
+0.04048 USD per vCPU-hour and 0.004445 USD per GB-hour. They are estimates,
+not your bill; set your region's or discounted prices. The numbers behind each
+job are stored in `coding_jobs.compute` (size, where it came from, seconds,
+billed seconds, launcher, prices), with the team and program it counts toward
+(`compute_team_id`, `compute_program_id`, resolved like its usage rows).
+
+Configure in `ts-harness-runtime.yaml` (or with the environment variables in
+the comments, which win):
+
+```yaml
+compute_pricing:
+  vcpu_hour: 0.04048        # TS_HARNESS_PRICE_VCPU_HOUR
+  gb_hour: 0.004445         # TS_HARNESS_PRICE_GB_HOUR
+  local_vcpu_hour: 0        # TS_HARNESS_LOCAL_PRICE_VCPU_HOUR
+  local_gb_hour: 0          # TS_HARNESS_LOCAL_PRICE_GB_HOUR
+  include_in_budgets: true  # TS_HARNESS_COMPUTE_IN_BUDGETS
+```
+
+The `budget_alerts` job copies these into `budget_settings` with the other
+budget settings; jobs that end afterwards use the new prices. Earlier jobs
+keep the cost they were recorded with.
+
+**Budgets include compute by default.** `program_spend` and
+`team_month_spend` add the compute cost, so program and team budgets, their
+warnings and the `stop` / `downgrade` actions see model plus compute. Set
+`include_in_budgets: false` to go back to model cost only; compute is still
+recorded and shown. With local workers and the default local price of 0,
+nothing changes.
+
+Where it shows:
+
+- **Run card** (ticket story on Live and the program board): each coding run
+  shows `model $x · compute $y · total $z`; hovering shows the size, the
+  worker time, the prices and where the size came from. The ticket's totals
+  line shows model, compute and total for the ticket and the worker minutes
+  behind the compute. Runs from before this release show the model cost only.
+- **Program page**: the budget box adds `Model $x · compute $y` and whether
+  compute counts toward the budget.
+- **Budgets page**: each team's spend shows its compute part.
+- **API**: `program` in `GET /admin/budgets/programs/{id}` adds
+  `model_spent_usd`, `compute_spent_usd` and `compute_in_budgets`; team rows
+  add `model_spent_usd` and `compute_spent_usd`; the ticket story adds
+  `model_cost_usd`, `compute_cost_usd`, `total_cost_usd`, `compute_minutes`
+  per ticket and the same three costs plus `compute` per run (`cost_usd`
+  stays the model cost); coding jobs carry `compute_cost_usd` and `compute`.
+
+CI minutes are not included: the harness learns CI results from webhook
+events and check summaries that do not keep run durations, so an estimate
+would need extra GitHub API calls per run.
+
+```sql
+SELECT id, launcher, compute_cost_usd, compute->>'cpus' AS cpus,
+       compute->>'memory_mb' AS memory_mb, compute->>'seconds' AS seconds
+  FROM coding_jobs WHERE compute_cost_usd IS NOT NULL
+ ORDER BY finished_at DESC LIMIT 20;
+```
 
 ## Spend attribution
 

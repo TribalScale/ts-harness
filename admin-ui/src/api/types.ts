@@ -596,6 +596,9 @@ export interface TeamBudget {
   display_name: string;
   budget_usd: number;
   spent_usd: number;
+  /** spent_usd's parts: model tokens and coding workers' compute (an estimate). */
+  model_spent_usd?: number;
+  compute_spent_usd?: number;
   percent: number;
   status: BudgetStatus;
   held_tasks: number;
@@ -633,6 +636,11 @@ export interface ProgramOwnBudget {
   set_at: string | null;
   can_set: boolean;
   set_limit: number | null;
+  /** spent_usd's parts: model tokens and coding workers' compute (an estimate at list prices). */
+  model_spent_usd?: number;
+  compute_spent_usd?: number;
+  /** Whether compute counts toward the budget (compute_pricing.include_in_budgets). */
+  compute_in_budgets?: boolean;
 }
 
 export interface ProgramBudget {
@@ -1029,6 +1037,20 @@ export interface WorkerResources {
   test_workers?: number;
 }
 
+/** How a coding run's compute cost was estimated (recorded when the job ended). */
+export interface ComputeDetail {
+  cpus?: number;
+  memory_mb?: number;
+  seconds?: number;
+  billed_seconds?: number;
+  size_source?: string;
+  launcher?: string;
+  pricing?: "cloud" | "local";
+  price_vcpu_hour?: number;
+  price_gb_hour?: number;
+  note?: string;
+}
+
 export interface StoryEvent {
   at: string;
   kind: "coding" | "ci" | "gate" | "wait" | "decision" | "done" | "paused";
@@ -1038,7 +1060,12 @@ export interface StoryEvent {
   seconds?: number | null;
   model?: string;
   queued_seconds?: number;
+  /** The model cost (tokens); kept for older readers. */
   cost_usd?: number | null;
+  model_cost_usd?: number | null;
+  compute_cost_usd?: number | null;
+  total_cost_usd?: number | null;
+  compute?: ComputeDetail | null;
   phases?: Record<string, number> | null;
   /** Timed steps inside each phase ("reviewing (round 1)", "pushing the branch"). */
   steps?: Record<string, StepTiming[]> | null;
@@ -1080,7 +1107,38 @@ export interface TicketStoryResponse {
   events: StoryEvent[];
   current_run: CurrentRun | null;
   totals: { category: string; label: string; seconds: number; share: number }[];
+  /** The model cost (tokens). */
   cost_usd: number;
+  model_cost_usd?: number;
+  compute_cost_usd?: number;
+  total_cost_usd?: number;
+  compute_minutes?: number;
+  compute_runs?: number;
+}
+
+/** GET /admin/workflows/{id}/take-over: what a person needs to continue a ticket by hand. */
+export interface TakeOverCommand {
+  label: string;
+  command: string;
+}
+
+export interface TakeOver {
+  workflow_id: string;
+  task_id: string;
+  step_name: string;
+  repo_url: string;
+  repo: string;
+  base_branch: string;
+  branch: string;
+  head_sha: string;
+  pr_url: string;
+  commands: TakeOverCommand[];
+  install_commands_known: boolean;
+  checks: { label: string; command: string; passed: boolean | null }[];
+  findings_source: string;
+  findings: StoryFinding[];
+  work_order: { id: string; text: string; truncated: boolean };
+  next_step: string;
 }
 
 export interface BoardItem {

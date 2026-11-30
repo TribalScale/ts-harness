@@ -125,6 +125,20 @@ function SetBudgetDialog({
   );
 }
 
+const COMPUTE_NOTE =
+  "Compute is the coding workers' run time x size x price per vCPU-hour and GB-hour, an estimate at list prices " +
+  "(compute_pricing in the runtime config; local Docker workers cost 0 unless priced).";
+
+/** "Model $4.20 · compute $0.31 (counts toward the budget)". */
+export function spendSplit(budget: ProgramOwnBudget): string {
+  if (budget.compute_spent_usd == null) return "";
+  const { currency } = budget;
+  const model = money(budget.model_spent_usd ?? budget.spent_usd - budget.compute_spent_usd, currency);
+  const compute = money(budget.compute_spent_usd, currency);
+  const counts = budget.compute_in_budgets === false ? "not counted toward the budget" : "counts toward the budget";
+  return `Model ${model} · compute ${compute} (${counts}).`;
+}
+
 /** Spend against the program's own LLM budget, what happens at 100%, and a way to change it. */
 export function ProgramBudgetCard({
   programId,
@@ -139,6 +153,7 @@ export function ProgramBudgetCard({
   const { currency } = budget;
   const spent = money(budget.spent_usd, currency);
   const month = money(budget.spent_month_usd, currency);
+  const split = spendSplit(budget);
 
   return (
     <section className="callout program-budget" aria-label="Program LLM budget">
@@ -174,6 +189,11 @@ export function ProgramBudgetCard({
               : `At ${budget.warn_at_percent}% the program's thread is warned; at 100% ${ACTION_TEXT[budget.action]}.`}
           </p>
         </>
+      )}
+      {split && (
+        <p className="muted program-budget-split" title={COMPUTE_NOTE}>
+          {split}
+        </p>
       )}
       {budget.can_set && (
         <Button variant="secondary" onClick={() => setEditing(true)}>

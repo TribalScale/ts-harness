@@ -172,6 +172,61 @@ it("decides a stuck step: revise again with guidance", async () => {
   });
 });
 
+it("a stuck step offers to take over locally: branch, copyable commands, findings and the next step", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const takeOver = {
+    workflow_id: "wf-d",
+    task_id: "finalize-4",
+    step_name: "finalize_code_review",
+    repo_url: "https://github.com/org/app",
+    repo: "org/app",
+    base_branch: "main",
+    branch: "ts/wo-003",
+    head_sha: "abc123",
+    pr_url: "https://github.com/org/app/pull/18",
+    commands: [
+      { label: "Check out the PR branch", command: "git fetch origin ts/wo-003 && git checkout ts/wo-003" },
+      { label: "Install", command: "npm ci" },
+      { label: "Check: unit", command: "npx vitest run" },
+    ],
+    install_commands_known: true,
+    checks: [{ label: "unit", command: "npx vitest run", passed: false }],
+    findings_source: "Code review",
+    findings: [{ severity: "blocker", category: "correctness", file: "src/portfolio.ts", line: 4, message: "Clearing keeps the old balance" }],
+    work_order: { id: "WO-003", text: "## WO-003\nClear the portfolio.", truncated: false },
+    next_step: "Push your fix to `ts/wo-003`. Choose Revise again and say in the guidance that you pushed the fix.",
+  };
+  const urls: string[] = [];
+  mockFetch((url) => {
+    urls.push(url);
+    if (url === "/admin/inbox") return jsonResponse({ items: [stuckItem] });
+    if (url.startsWith("/admin/workflows/wf-d/take-over")) return jsonResponse(takeOver);
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  renderPage(<StatefulInbox initialType="stuck_step" initialId="finalize-4" />);
+  const detail = await screen.findByRole("region", { name: /Stuck step detail/i });
+  const panel = within(detail).getByRole("region", { name: "Take over locally" });
+  await userEvent.click(within(panel).getByRole("button", { name: "Take over locally" }));
+
+  expect(await within(panel).findByText("ts/wo-003")).toBeInTheDocument();
+  expect(urls).toContain("/admin/workflows/wf-d/take-over?task_id=finalize-4");
+  expect(within(panel).getByText("git fetch origin ts/wo-003 && git checkout ts/wo-003")).toBeInTheDocument();
+  expect(within(panel).getByText("npm ci")).toBeInTheDocument();
+  expect(within(panel).getByText(/Clearing keeps the old balance/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Blocking findings \(Code review\)/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Choose Revise again/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Work order WO-003/)).toBeInTheDocument();
+
+  await userEvent.click(within(panel).getByRole("button", { name: "Copy: Check out the PR branch" }));
+  expect(writeText).toHaveBeenCalledWith("git fetch origin ts/wo-003 && git checkout ts/wo-003");
+  await userEvent.click(within(panel).getByRole("button", { name: "Copy: all commands" }));
+  expect(writeText).toHaveBeenLastCalledWith(
+    "git fetch origin ts/wo-003 && git checkout ts/wo-003\nnpm ci\nnpx vitest run",
+  );
+});
+
 it("shows the arbiter's hand-off and applies its recommendation in one click", async () => {
   const item: InboxItem = {
     ...stuckItem,
