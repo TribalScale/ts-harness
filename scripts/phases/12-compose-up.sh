@@ -321,6 +321,8 @@ fi
     echo "export TS_HARNESS_INTAKE_MAX_TOTAL_CHARS=$(printf '%q' "${TS_HARNESS_INTAKE_MAX_TOTAL_CHARS:-}")"
     echo "export TS_HARNESS_PRE_PUSH_REVIEW_MODEL=$(printf '%q' "${TS_HARNESS_PRE_PUSH_REVIEW_MODEL:-}")"
     echo "export CODING_WORKER_SIZE=$(printf '%q' "${CODING_WORKER_SIZE:-}")"
+    echo "export TS_HARNESS_TEST_BASELINE=$(printf '%q' "${TS_HARNESS_TEST_BASELINE:-}")"
+    echo "export TS_HARNESS_TEST_BASELINE_TIMEOUT=$(printf '%q' "${TS_HARNESS_TEST_BASELINE_TIMEOUT:-}")"
     echo "export CODING_WORKER_MAX_MEMORY=$(printf '%q' "${CODING_WORKER_MAX_MEMORY:-}")"
     echo "export TS_HARNESS_STATE_VOLUME_MODE=$(printf '%q' "${TS_HARNESS_STATE_VOLUME_MODE}")"
     echo "export TS_HARNESS_OBJECT_VOLUME_MODE=$(printf '%q' "${TS_HARNESS_OBJECT_VOLUME_MODE}")"

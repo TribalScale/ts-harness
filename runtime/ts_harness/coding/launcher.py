@@ -29,6 +29,9 @@ WORKER_ENV_NAMES = (
     "ANTHROPIC_BASE_URL",
 )
 WORKER_ENV_PREFIXES = ("CODING_BACKEND_", "OPENCODE_")
+# Worker settings the launcher passes on when set: the base-branch check of failing tests
+# (implementation/baseline.py), so an install can switch it off fleet-wide.
+WORKER_SETTING_NAMES = ("TS_HARNESS_TEST_BASELINE", "TS_HARNESS_TEST_BASELINE_TIMEOUT")
 PROVIDER_KEY_NAMES = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "MODEL_API_KEY", "CODING_BACKEND_API_KEY")
 JOB_PROXY_TOKEN_TTL_SECONDS = 8 * 3600
 STOP_LOOKBACK_SECONDS = 3600  # kept for callers; the sweep below looks back further
@@ -74,11 +77,20 @@ def worker_env_names(environ: Mapping[str, str]) -> list[str]:
     """Secrets a worker needs, by name only, so values never reach the docker command line.
     With the LLM proxy on, workers get a proxy token instead of provider keys."""
     extra = [n.strip() for n in str(environ.get("CODING_WORKER_ENV") or "").split(",") if n.strip()]
-    names = {n for n in (*WORKER_ENV_NAMES, *extra) if environ.get(n)}
+    names = {n for n in (*WORKER_ENV_NAMES, *WORKER_SETTING_NAMES, *extra) if environ.get(n)}
     names.update(n for n in environ if n.startswith(WORKER_ENV_PREFIXES) and environ.get(n))
     if worker_proxy_url(environ):
         names.difference_update(PROVIDER_KEY_NAMES)
     return sorted(names)
+
+
+def worker_settings_env(environ: Mapping[str, str]) -> list[dict[str, str]]:
+    """``WORKER_SETTING_NAMES`` that are set, as ECS container environment overrides."""
+    return [
+        {"name": name, "value": str(environ[name]).strip()}
+        for name in WORKER_SETTING_NAMES
+        if str(environ.get(name) or "").strip()
+    ]
 
 
 def job_proxy_env(job: Mapping[str, Any], environ: Mapping[str, str]) -> dict[str, str]:
@@ -758,6 +770,7 @@ class EcsLauncher:
                                 {"name": name, "value": value}
                                 for name, value in sorted(job_proxy_env(job, self._environ).items())
                             ),
+                            *worker_settings_env(self._environ),
                         ],
                     }
                 ]

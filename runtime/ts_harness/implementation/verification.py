@@ -161,6 +161,38 @@ def only_known_failures(record: dict[str, Any], known: set[str]) -> list[str]:
     return []
 
 
+_TEST_CHECK_REASONS = {"unit": "unit_tests_failed", "bdd": "bdd_tests_failed", "integration": "integration_tests_failed"}
+
+
+def reclassify_known(verify: "VerifyResult", known_failures: list[dict[str, Any]]) -> "VerifyResult":
+    """``verify`` after the base-branch check: each failed test check whose failing tests all fail on
+    the base too becomes ``known_failure`` and stops counting (implementation/baseline.py)."""
+    import copy
+    import dataclasses
+
+    known = known_failure_ids(known_failures)
+    checks = copy.deepcopy(list(verify.checks))
+    warnings = list(verify.warnings)
+    for check in checks:
+        if check.get("check") in _TEST_CHECK_REASONS and check.get("exit_code") not in (0, None) and not check.get("result"):
+            hit = only_known_failures(check, known)
+            if hit:
+                _mark_known(check, hit, warnings)
+    still_failing = {
+        str(c.get("check")) for c in checks
+        if c.get("exit_code") not in (0, None) and not c.get("result") and not c.get("kept")
+    }
+    cleared = {reason for label, reason in _TEST_CHECK_REASONS.items() if label not in still_failing}
+    reasons = [r for r in verify.reasons if r not in cleared]
+    failures = {k: v for k, v in verify.test_failures.items() if _TEST_CHECK_REASONS.get(k) not in cleared}
+    ok = not reasons
+    return dataclasses.replace(
+        verify, ok=ok, reasons=reasons, checks=checks, warnings=warnings, test_failures=failures,
+        summary="verification passed" if ok else "verification failed: " + ", ".join(reasons),
+        known_failures=[k for k in known_failures if isinstance(k, dict) and k.get("id")],
+    )
+
+
 def _mark_known(record: dict[str, Any], hit: list[str], warnings: list[str]) -> None:
     record["result"] = "known_failure"
     warnings.append(

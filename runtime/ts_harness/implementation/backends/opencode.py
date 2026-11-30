@@ -66,6 +66,7 @@ from ts_harness.implementation.verification import (
     EXTRA_FILES_FILE,
     base_branch_fixes,
     build_verification_fix_prompt,
+    reclassify_known,
     rerun_flaky,
     screenshots_dir,
     verification_evidence,
@@ -965,6 +966,11 @@ class OpenCodeBackend:
         self._baseline: dict[str, Any] | None = None
         self._known_failures: list[dict[str, Any]] = []
         self._flaky_seen: list[dict[str, Any]] = []
+        # The checkout of the base commit the failing tests are re-run in (base_checkout), per run.
+        self._base_dir: Path | None = None
+        self._base_unavailable = False
+        self._base_notes: list[str] = []
+        self._repo_dir: Path | None = None
 
     def _run_opencode(
         self,
@@ -1083,6 +1089,8 @@ class OpenCodeBackend:
         before_fix: dict[str, str] | None = None  # content of the changed files before that fix pass
         full_evidence: dict[str, Any] = {}
         rechecks: list[dict[str, Any]] = []
+        base_rechecked = False  # verified again once after the base check found known failures
+        self._repo_dir = repo_dir
         while True:
             reverted = sorted({*reverted, *self._revert_undeclared(repo_dir, request)})
             strays = stop_stray_processes(repo_dir)
@@ -1132,9 +1140,31 @@ class OpenCodeBackend:
                 evidence = with_targeted_recheck(full_evidence, rechecks)
             if self._flaky_seen:
                 evidence = {**evidence, "flaky": list(self._flaky_seen)}
+            if self._base_notes:
+                evidence = {**evidence, "warnings": [*evidence.get("warnings", []), *self._base_notes]}
             previous = verify
             if verify.ok:
                 return None, log, fix_passes_used, changed, verify.security, evidence
+            if (
+                "out_of_memory" not in verify.reasons
+                and self._check_failures_on_base(repo_dir, request, verify, test_env)
+            ):
+                # Some failing tests fail on the base branch too: they are not this change's failures.
+                verify = reclassify_known(verify, self._known_failures)
+                if verify.ok and not base_rechecked:
+                    # Verify again with them known (screenshots, coverage and the integration suite only
+                    # run on a clean pass); not a fix pass. The targeted re-check narrows it with CI.
+                    base_rechecked = True
+                    before_fix = file_digests(repo_dir, changed)
+                    continue
+                if plan is None:
+                    full_evidence = evidence = verification_evidence(verify)
+                else:
+                    rechecks[-1] = verification_evidence(verify)
+                    evidence = with_targeted_recheck(full_evidence, rechecks)
+                previous = verify
+                if verify.ok:
+                    return None, log, fix_passes_used, changed, verify.security, evidence
             if "out_of_memory" in verify.reasons:
                 # A fix pass cannot make the build fit; the runner requeues the job with more memory.
                 return (
@@ -1267,66 +1297,90 @@ class OpenCodeBackend:
         completed = self.runner(["git", *args], cwd=str(repo_dir), capture_output=True, text=True, errors="replace", check=False)
         return str(completed.stdout or "") if completed.returncode == 0 else ""
 
-    def _tree_status(self, repo_dir: Path) -> set[str]:
-        return {line for line in self._git_text(repo_dir, "status", "--porcelain", "--untracked-files=all").splitlines() if line.strip()}
-
-    def _restore_tree(self, repo_dir: Path, before: set[str]) -> None:
-        """Undo what the baseline's test runs left in the worktree (reports, snapshots), nothing else."""
-        for line in sorted(self._tree_status(repo_dir) - before):
-            path = line[3:].strip()
-            if " -> " in path:
-                path = path.split(" -> ", 1)[1]
-            if not path or ".." in Path(path).parts:
-                continue
-            if line.startswith("??"):
-                target = Path(repo_dir) / path
-                if target.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                else:
-                    target.unlink(missing_ok=True)
-            else:
-                self.runner(["git", "checkout", "--", path], cwd=str(repo_dir), capture_output=True, text=True, errors="replace", check=False)
-
-    def _test_baseline(self, repo_dir: Path, request: CodingRequest, test_env: TestEnvironment | None) -> dict[str, Any] | None:
-        """The base branch's test results for this run: cached for this base commit and date, else run
-        now on the unmodified tree (a first run only), else the newest cached for the branch.
-
-        Never fails the run: an error is logged and the run goes on without a baseline.
+    def _test_baseline(self, repo_dir: Path, request: CodingRequest) -> dict[str, Any] | None:
+        """This run's base-branch results: the cached entry for the base commit and today's date, or a
+        new empty one. Nothing runs here: tests are checked on the base only when they fail
+        (``_check_failures_on_base``). Never fails the run.
         """
         from ts_harness.implementation import baseline as bl
 
-        if not bl.enabled():
+        if not bl.enabled() or not request.base_branch:
             return None
-        before: set[str] | None = None
         try:
-            base_sha = self._git_text(repo_dir, "rev-parse", f"origin/{request.base_branch}").strip() if request.base_branch else ""
-            date = bl.today()
-            cached, freshness = bl.pick(getattr(request, "test_baseline", None), base_sha, date)
-            if cached is not None and freshness == "fresh":
-                return {**cached, "source": "cache"}
-            first_run = not request.pr_url and request.mode == "implement"
-            if first_run and base_sha and self._head_sha(repo_dir) == base_sha:
-                progress.detail("running the base branch's tests")
-                before = self._tree_status(repo_dir)
-                entry = bl.compute(repo_dir, base_sha=base_sha, date=date, test_env=test_env, runner=self.runner)
-                self._restore_tree(repo_dir, before)
-                before = None
-                log_event(
-                    "coding_test_baseline", work_order_id=request.work_order_id, base_sha=base_sha[:12],
-                    seconds=entry.get("seconds"), known_failures=len(entry.get("known_failures") or []),
-                    flaky=len(entry.get("flaky") or []),
-                )
-                return {**entry, "source": "computed"}
-            if cached is not None:
-                return {**cached, "source": "cache", "stale": freshness}
-        except Exception as exc:  # noqa: BLE001 - the baseline never blocks a run
+            base_sha = self._git_text(repo_dir, "rev-parse", f"origin/{request.base_branch}").strip()
+        except Exception as exc:  # noqa: BLE001 - the base check never blocks a run
             log_event("coding_test_baseline_failed", work_order_id=request.work_order_id, error=str(exc)[:300])
-            if before is not None:
-                try:
-                    self._restore_tree(repo_dir, before)
-                except Exception:  # noqa: BLE001
-                    pass
-        return None
+            return None
+        if not base_sha:
+            return None
+        date = bl.today()
+        cached = bl.pick(getattr(request, "test_baseline", None), base_sha, date)
+        if cached is not None:
+            return {**bl.summarize_entry(cached), "source": "cache"}
+        return {**bl.new_entry(base_sha, date), "source": "none"}
+
+    def _check_failures_on_base(
+        self, repo_dir: Path, request: CodingRequest, verify: Any, test_env: TestEnvironment | None
+    ) -> bool:
+        """Run the tests ``verify`` failed on again on the base commit, beside the repository; True when
+        new known failures were found. Results are kept per base commit, test and date for this run
+        and, through the runtime, for later runs. Never fails the run."""
+        from ts_harness.implementation import base_checkout
+        from ts_harness.implementation import baseline as bl
+
+        if not bl.enabled():
+            return False
+        if self._baseline is None:
+            self._baseline = self._test_baseline(repo_dir, request)
+        entry = self._baseline
+        if not entry or self._base_unavailable:
+            return False
+        failing = bl.failing_checks(list(getattr(verify, "checks", None) or []), set((entry.get("tests") or {})))
+        if not failing:
+            return False
+        before = {k["id"] for k in bl.known_failures(entry)}
+        started = time.monotonic()
+        try:
+            progress.detail("checking the failing tests on the base branch")
+            env = test_env.merged_env() if test_env is not None else dict(os.environ)
+            if self._base_dir is None:
+                base_dir = base_checkout.base_dir_for(Path(request.workspace_dir), str(entry["base_sha"]))
+                ready, note = base_checkout.prepare(
+                    repo_dir, base_dir, str(entry["base_sha"]), runner=self.runner, env=env, timeout=bl.timeout_seconds(env)
+                )
+                log_event("coding_base_checkout", work_order_id=request.work_order_id, ready=ready, note=note[:300])
+                if not ready:
+                    self._base_unavailable = True
+                    self._base_notes.append(f"base-branch check skipped: {note}")
+                    return False
+                self._base_dir = base_dir
+            stop_stray_processes(repo_dir)
+            updated, notes = bl.check_against_base(repo_dir, self._base_dir, failing, entry, runner=self.runner, env=env)
+            stop_stray_processes(self._base_dir)
+        except Exception as exc:  # noqa: BLE001 - the base check never blocks a run
+            log_event("coding_test_baseline_failed", work_order_id=request.work_order_id, error=str(exc)[:300])
+            self._base_unavailable = True
+            return False
+        self._base_notes.extend(notes)
+        self._baseline = {**updated, "source": "computed"}
+        self._known_failures = bl.known_failures(self._baseline)
+        added = {k["id"] for k in self._known_failures} - before
+        log_event(
+            "coding_test_baseline", work_order_id=request.work_order_id, base_sha=str(entry["base_sha"])[:12],
+            seconds=round(time.monotonic() - started, 1), checked=sum(len(ids) for _l, _c, ids, _s in failing),
+            known_failures=len(added), flaky=len(self._baseline.get("flaky") or []),
+        )
+        return bool(added)
+
+    def _remove_base_checkout(self, repo_dir: Path | None) -> None:
+        if self._base_dir is not None and repo_dir is not None:
+            from ts_harness.implementation import base_checkout
+
+            try:
+                base_checkout.remove(repo_dir, self._base_dir, runner=self.runner)
+            except Exception:  # noqa: BLE001
+                pass
+        self._base_dir = None
 
     def _head_sha(self, repo_dir: Path) -> str:
         completed = self.runner(
@@ -1803,16 +1857,12 @@ class OpenCodeBackend:
         _USAGE_RUN.ctx = {}
         result: CodingResult | None = None
         self._baseline, self._known_failures, self._flaky_seen = None, [], []
-        if request.mode == "refresh" and getattr(request, "test_baseline", None):
-            from ts_harness.implementation import baseline as bl
-
-            # A refresh runs no baseline of its own: the newest cached one for the branch.
-            cached, _fresh = bl.pick(getattr(request, "test_baseline", None), "", bl.today())
-            self._known_failures = bl.known_failures(cached) if bl.enabled() else []
+        self._base_dir, self._base_unavailable, self._base_notes, self._repo_dir = None, False, [], None
         try:
             result = self.refresh(request) if request.mode == "refresh" else self._implement(request)
             return result
         finally:
+            self._remove_base_checkout(self._repo_dir)
             if result is not None:
                 if self._baseline:
                     result.test_baseline = dict(self._baseline)
@@ -1974,7 +2024,8 @@ class OpenCodeBackend:
             # The base branch's own failures, before the agent edits anything (implementation/baseline.py).
             from ts_harness.implementation import baseline as bl
 
-            self._baseline = self._test_baseline(repo_dir, request, test_env)
+            # Results cached for this base commit and date (nothing runs until a test fails).
+            self._baseline = self._test_baseline(repo_dir, request)
             self._known_failures = bl.known_failures(self._baseline)
             # A review revision may also edit the module glue beside the flagged files and what
             # they import (revision_scope.allowed_revision_paths); say so and let the editor do it.

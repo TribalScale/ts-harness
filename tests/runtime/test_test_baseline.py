@@ -101,33 +101,28 @@ class TestReportParsingTests(unittest.TestCase):
 
 class BaselineCacheTests(unittest.TestCase):
     CACHE = {"entries": [
-        {"base_sha": "aaa", "date": "2026-11-28", "computed_at": "2026-11-28T09:00:00", "known_failures": [{"id": "t1"}]},
-        {"base_sha": "aaa", "date": "2026-11-30", "computed_at": "2026-11-30T09:00:00", "known_failures": []},
-        {"base_sha": "bbb", "date": "2026-11-27", "computed_at": "2026-11-27T09:00:00", "known_failures": []},
+        {"base_sha": "aaa", "date": "2026-11-28", "tests": {"t1": {"result": "fail", "check": "unit"}}},
+        {"base_sha": "aaa", "date": "2026-11-30", "tests": {"t2": {"result": "pass", "check": "unit"}}},
+        {"base_sha": "bbb", "date": "2026-11-27", "tests": {}},
     ]}
 
     def test_reuses_only_the_same_commit_and_date(self):
-        entry, freshness = bl.pick(self.CACHE, "aaa", "2026-11-30")
-        self.assertEqual((entry["date"], freshness), ("2026-11-30", "fresh"))
-
-    def test_a_new_date_is_not_fresh(self):
+        self.assertEqual(bl.pick(self.CACHE, "aaa", "2026-11-30")["tests"], {"t2": {"result": "pass", "check": "unit"}})
         # Saturday's result on the same commit is not reused on Monday: a date-dependent test re-checks.
-        entry, freshness = bl.pick({"entries": self.CACHE["entries"][:1]}, "aaa", "2026-11-30")
-        self.assertEqual(freshness, "same_commit")
-        self.assertEqual(entry["date"], "2026-11-28")
+        self.assertIsNone(bl.pick({"entries": self.CACHE["entries"][:1]}, "aaa", "2026-11-30"))
+        self.assertIsNone(bl.pick(self.CACHE, "ccc", "2026-11-30"))
+        self.assertIsNone(bl.pick(None, "aaa", "2026-11-30"))
 
-    def test_other_commit_falls_back_to_newest(self):
-        entry, freshness = bl.pick(self.CACHE, "ccc", "2026-11-30")
-        self.assertEqual(freshness, "older_commit")
-        self.assertEqual(entry["computed_at"], "2026-11-30T09:00:00")
-        self.assertEqual(bl.pick(None, "aaa", "2026-11-30"), (None, ""))
-
-    def test_merge_keys_by_commit_and_date(self):
-        value = th.merge_baseline(None, {"base_sha": "aaa", "date": "2026-11-29", "computed_at": "1", "source": "computed"})
-        value = th.merge_baseline(value, {"base_sha": "aaa", "date": "2026-11-30", "computed_at": "2"})
-        value = th.merge_baseline(value, {"base_sha": "aaa", "date": "2026-11-30", "computed_at": "3"})
-        self.assertEqual([(e["date"], e["computed_at"]) for e in value["entries"]], [("2026-11-29", "1"), ("2026-11-30", "3")])
-        self.assertNotIn("source", value["entries"][0])
+    def test_merge_unions_tests_of_the_same_commit_and_date(self):
+        value = th.merge_baseline(None, {"base_sha": "aaa", "date": "2026-11-30", "source": "computed",
+                                         "tests": {"t1": {"result": "fail", "check": "bdd"}}})
+        value = th.merge_baseline(value, {"base_sha": "aaa", "date": "2026-11-30", "tests": {"t2": {"result": "pass"}}})
+        value = th.merge_baseline(value, {"base_sha": "aaa", "date": "2026-12-01", "tests": {}})
+        self.assertEqual(len(value["entries"]), 2)
+        first = value["entries"][0]
+        self.assertEqual(set(first["tests"]), {"t1", "t2"})
+        self.assertEqual([k["id"] for k in first["known_failures"]], ["t1"])
+        self.assertNotIn("source", first)
 
     def test_with_test_baseline_puts_cache_in_spec(self):
         memory = FakeKvMemory()
@@ -137,10 +132,39 @@ class BaselineCacheTests(unittest.TestCase):
             self.assertEqual(th.with_test_baseline(spec, memory=memory)["test_baseline"], self.CACHE)
             broken = SimpleNamespace(kv_get=mock.Mock(side_effect=RuntimeError("down")))
             self.assertEqual(th.with_test_baseline(spec, memory=broken), spec)
+        with mock.patch.dict(os.environ, {"TS_HARNESS_TEST_BASELINE": "off", "TS_HARNESS_TEST_HEALTH": "on"}):
+            self.assertEqual(th.with_test_baseline(spec, memory=memory), spec)
 
 
-class ComputeBaselineTests(unittest.TestCase):
-    def test_fails_twice_is_known_fails_once_is_flaky(self):
+class NarrowingTests(unittest.TestCase):
+    def _repo(self, tmp, scripts):
+        import json
+
+        (Path(tmp) / "package.json").write_text(json.dumps({"scripts": scripts}), encoding="utf-8")
+        return Path(tmp)
+
+    def test_each_runner_selects_only_the_failing_tests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(tmp, {"test:bdd": "bddgen && playwright test", "test:features": "cucumber-js"})
+            self.assertEqual(bl.rerun_command(repo, ["npm", "run", "test:bdd"], [REPORT_ID], 600),
+                             ["npm", "run", "test:bdd", "--", ".features-gen/features/report.feature.spec.js"])
+            self.assertEqual(bl.rerun_command(repo, ["npm", "run", "test:features"], ["features/r.feature › Weekly"], 600),
+                             ["npm", "run", "test:features", "--", "features/r.feature"])
+        self.assertEqual(bl.rerun_command(Path("/x"), ["python3", "-m", "pytest", "-q"], ["tests/a.py::t"], 600),
+                         ["python3", "-m", "pytest", "-q", "tests/a.py::t"])
+        self.assertEqual(bl.rerun_command(Path("/x"), ["python3", "-m", "behave"], ["features/a.feature › S"], 600),
+                         ["python3", "-m", "behave", "features/a.feature"])
+        # Nothing to select by: re-run whole only when the check is fast, else skip.
+        self.assertEqual(bl.rerun_command(Path("/x"), ["make", "test"], ["x"], 30), ["make", "test"])
+        self.assertIsNone(bl.rerun_command(Path("/x"), ["make", "test"], ["x"], 900))
+
+    def test_commands_move_to_the_base_checkout(self):
+        self.assertEqual(bl.on_base(["/w/repo/node_modules/.bin/vitest", "run"], Path("/w/repo"), Path("/w/.ts-harness/base-abc")),
+                         ["/w/.ts-harness/base-abc/node_modules/.bin/vitest", "run"])
+
+
+class CheckAgainstBaseTests(unittest.TestCase):
+    def test_fails_twice_is_known_once_is_flaky_passing_is_the_tickets(self):
         calls: list[list[str]] = []
         first = "FAILED tests/test_dates.py::test_yesterday - AssertionError\nFAILED tests/test_net.py::test_retry - Timeout\n"
         second = "FAILED tests/test_dates.py::test_yesterday - AssertionError\n"
@@ -149,54 +173,245 @@ class ComputeBaselineTests(unittest.TestCase):
             calls.append(command)
             return subprocess.CompletedProcess(command, 1, stdout=first if len(calls) == 1 else second, stderr="")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-            entry = bl.compute(Path(tmp), base_sha="abc123", date="2026-11-28", runner=runner, env=dict(os.environ),
-                               now=datetime(2026, 11, 28, 9, 0))
+        failing = [("unit", "python3 -m pytest", ["tests/test_dates.py::test_yesterday", "tests/test_net.py::test_retry",
+                                                  "tests/test_login.py::test_invalid"], 20.0)]
+        entry, notes = bl.check_against_base(Path("/w/repo"), Path("/w/base"), failing, bl.new_entry("abc123", "2026-11-28"),
+                                             runner=runner, env=dict(os.environ))
+        self.assertEqual(notes, [])
+        self.assertEqual(entry["tests"]["tests/test_login.py::test_invalid"]["result"], "pass")
         self.assertEqual([k["id"] for k in entry["known_failures"]], ["tests/test_dates.py::test_yesterday"])
         self.assertEqual(entry["known_failures"][0]["base_sha"], "abc123")
         self.assertIn("AssertionError", entry["known_failures"][0]["excerpt"])
         self.assertEqual([f["id"] for f in entry["flaky"]], ["tests/test_net.py::test_retry"])
-        self.assertEqual(entry["weekday"], "Sat")
-        # The re-run ran only the failing tests.
-        self.assertEqual(calls[1][-2:], ["tests/test_dates.py::test_yesterday", "tests/test_net.py::test_retry"])
+        # Only the failing tests ran on the base, then only the ones that failed there.
+        self.assertEqual(calls[0][3:], ["tests/test_dates.py::test_yesterday", "tests/test_net.py::test_retry",
+                                        "tests/test_login.py::test_invalid"])
+        self.assertEqual(calls[1][3:], ["tests/test_dates.py::test_yesterday", "tests/test_net.py::test_retry"])
 
-    def test_timeout_is_incomplete_not_known(self):
-        def runner(command, **kwargs):
+    def test_base_pass_and_timeout(self):
+        ok = bl.check_against_base(Path("/r"), Path("/b"), [("unit", "python3 -m pytest", ["tests/a.py::t"], 5.0)],
+                                   bl.new_entry("s", "d"), runner=lambda c, **k: subprocess.CompletedProcess(c, 0, "", ""))[0]
+        self.assertEqual(ok["tests"]["tests/a.py::t"]["result"], "pass")
+        self.assertEqual(ok["known_failures"], [])
+
+        def slow(command, **kwargs):
             raise subprocess.TimeoutExpired(command, 5)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-            entry = bl.compute(Path(tmp), base_sha="abc", date="2026-11-30", runner=runner, env=dict(os.environ))
-        self.assertFalse(entry["complete"])
-        self.assertEqual(entry["known_failures"], [])
+        timed, notes = bl.check_against_base(Path("/r"), Path("/b"), [("unit", "python3 -m pytest", ["tests/a.py::t"], 5.0)],
+                                             bl.new_entry("s", "d"), runner=slow)
+        self.assertEqual(timed["tests"], {})
+        self.assertIn("timed out", notes[0])
 
-    def test_backend_baseline_never_blocks(self):
-        from ts_harness.implementation.backends.opencode import OpenCodeBackend
+    def test_only_undecided_failing_tests_are_checked(self):
+        checks = [{"check": "unit", "command": "python3 -m pytest", "exit_code": 1, "failed_tests": ["a", "b"]},
+                  {"check": "bdd", "command": "npm run test:bdd", "exit_code": 0},
+                  {"check": "lint", "command": "eslint", "exit_code": 1, "failed_tests": ["c"]}]
+        self.assertEqual(bl.failing_checks(checks, {"a"}), [("unit", "python3 -m pytest", ["b"], 0.0)])
+        self.assertEqual(bl.failing_checks(checks, {"a", "b"}), [])
+
+
+class BaseCheckoutTests(unittest.TestCase):
+    def _git(self, repo, *args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+    def _repo(self, tmp):
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        self._git(repo, "init", "-q", "-b", "main")
+        self._git(repo, "config", "user.email", "t@example.com")
+        self._git(repo, "config", "user.name", "t")
+        (repo / "package.json").write_text('{"name": "web"}', encoding="utf-8")
+        (repo / "package-lock.json").write_text("{}", encoding="utf-8")
+        self._git(repo, "add", "-A")
+        self._git(repo, "commit", "-q", "-m", "base")
+        (repo / "node_modules" / "left-pad").mkdir(parents=True)
+        sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        return repo, sha
+
+    def test_same_lockfile_reuses_node_modules(self):
+        from ts_harness.implementation import base_checkout
+
+        installs: list[list[str]] = []
 
         def runner(command, **kwargs):
-            raise OSError("git is gone")
+            if command[0] != "git":
+                installs.append(command)
+                return subprocess.CompletedProcess(command, 0, "", "")
+            return subprocess.run(command, **kwargs)
 
-        backend = OpenCodeBackend(runner=runner)
-        request = SimpleNamespace(base_branch="dev", test_baseline=None, pr_url=None, mode="implement", work_order_id="PROJ-12")
-        with mock.patch.dict(os.environ, {"TS_HARNESS_TEST_BASELINE": "on"}):
-            self.assertIsNone(backend._test_baseline(Path("/nonexistent"), request, None))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, sha = self._repo(tmp)
+            base = base_checkout.base_dir_for(Path(tmp), sha)
+            ready, note = base_checkout.prepare(repo, base, sha, runner=runner)
+            self.assertTrue(ready, note)
+            self.assertTrue((base / "node_modules").is_symlink())
+            self.assertTrue((base / "node_modules" / "left-pad").is_dir())
+            self.assertEqual(installs, [])
+            self.assertFalse(str(base).startswith(str(repo)))
+            base_checkout.remove(repo, base, runner=runner)
+            self.assertFalse(base.exists())
 
-    def test_backend_reuses_a_fresh_cache_without_running_tests(self):
+    def test_changed_lockfile_installs_on_the_base_or_skips(self):
+        from ts_harness.implementation import base_checkout
+
+        installs: list[list[str]] = []
+        fail = {"value": False}
+
+        def runner(command, **kwargs):
+            if command[0] != "git":
+                installs.append(command)
+                return subprocess.CompletedProcess(command, 1 if fail["value"] else 0, "", "")
+            return subprocess.run(command, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, sha = self._repo(tmp)
+            (repo / "package-lock.json").write_text('{"changed": true}', encoding="utf-8")
+            base = base_checkout.base_dir_for(Path(tmp), sha)
+            ready, note = base_checkout.prepare(repo, base, sha, runner=runner)
+            self.assertTrue(ready, note)
+            self.assertEqual(installs, [["npm", "ci", "--no-audit", "--no-fund"]])
+            self.assertFalse((base / "node_modules").exists())
+            fail["value"] = True
+            ready, note = base_checkout.prepare(repo, base, sha, runner=runner)
+            self.assertFalse(ready)
+            self.assertIn("failed or timed out", note)
+
+
+class LazyBackendTests(unittest.TestCase):
+    ENV = {"TS_HARNESS_TEST_BASELINE": "on"}
+
+    def _backend(self, calls):
         from ts_harness.implementation.backends.opencode import OpenCodeBackend
-
-        calls: list[list[str]] = []
 
         def runner(command, **kwargs):
             calls.append(command)
             return subprocess.CompletedProcess(command, 0, stdout="abc\n", stderr="")
 
-        cache = {"entries": [{"base_sha": "abc", "date": bl.today(), "known_failures": [{"id": "t", "check": "unit"}]}]}
-        request = SimpleNamespace(base_branch="dev", test_baseline=cache, pr_url=None, mode="implement", work_order_id="PROJ-12")
-        with mock.patch.dict(os.environ, {"TS_HARNESS_TEST_BASELINE": "on"}):
-            entry = OpenCodeBackend(runner=runner)._test_baseline(Path("/tmp"), request, None)
-        self.assertEqual(entry["source"], "cache")
+        return OpenCodeBackend(runner=runner)
+
+    def _request(self, **extra):
+        values = {"base_branch": "dev", "test_baseline": None, "pr_url": None, "mode": "implement",
+                  "work_order_id": "PROJ-12", "workspace_dir": "/tmp/ws"}
+        return SimpleNamespace(**{**values, **extra})
+
+    def test_no_base_run_when_checks_pass(self):
+        calls: list[list[str]] = []
+        backend = self._backend(calls)
+        verify = SimpleNamespace(checks=[{"check": "unit", "command": "python3 -m pytest", "exit_code": 0}])
+        with mock.patch.dict(os.environ, self.ENV), mock.patch("ts_harness.implementation.base_checkout.prepare") as prepare:
+            self.assertFalse(backend._check_failures_on_base(Path("/r"), self._request(), verify, None))
+        prepare.assert_not_called()
         self.assertEqual(calls, [["git", "rev-parse", "origin/dev"]])
+
+    def test_failing_tests_checked_on_base_then_reused_from_cache(self):
+        calls: list[list[str]] = []
+        backend = self._backend(calls)
+        verify = SimpleNamespace(checks=[{"check": "unit", "command": "python3 -m pytest", "exit_code": 1,
+                                          "failed_tests": ["tests/a.py::t"], "seconds": 3}])
+
+        def fake_check(repo_dir, base_dir, failing, entry, **kwargs):
+            tests = {**entry["tests"], "tests/a.py::t": {"result": "fail", "check": "unit", "excerpt": "boom"}}
+            return bl.summarize_entry({**entry, "tests": tests}), []
+
+        with mock.patch.dict(os.environ, self.ENV), \
+                mock.patch("ts_harness.implementation.base_checkout.prepare", return_value=(True, "reused")) as prepare, \
+                mock.patch.object(bl, "check_against_base", side_effect=fake_check) as check, \
+                mock.patch("ts_harness.implementation.backends.opencode.stop_stray_processes"):
+            # A revision has the base ref too: the lazy check runs there as well.
+            request = self._request(pr_url="https://github.com/org/web/pull/3")
+            self.assertTrue(backend._check_failures_on_base(Path("/r"), request, verify, None))
+            self.assertEqual(backend._known_failures[0]["id"], "tests/a.py::t")
+            self.assertEqual(backend._baseline["source"], "computed")
+            # Same run, same failure: decided already, nothing runs again.
+            self.assertFalse(backend._check_failures_on_base(Path("/r"), request, verify, None))
+        self.assertEqual(prepare.call_count, 1)
+        self.assertEqual(check.call_count, 1)
+        self.assertEqual(prepare.call_args.args[1], Path("/tmp/ws/.ts-harness/base-abc"))
+
+        # A later run on the same base and date reuses the cached result without a base checkout.
+        cache = th.merge_baseline(None, backend._baseline)
+        later = self._backend([])
+        with mock.patch.dict(os.environ, self.ENV), mock.patch("ts_harness.implementation.base_checkout.prepare") as prepare:
+            later._baseline = later._test_baseline(Path("/r"), self._request(test_baseline=cache))
+            later._known_failures = bl.known_failures(later._baseline)
+            self.assertFalse(later._check_failures_on_base(Path("/r"), self._request(test_baseline=cache), verify, None))
+        prepare.assert_not_called()
+        self.assertEqual(later._known_failures[0]["id"], "tests/a.py::t")
+
+    def test_checkout_failure_never_blocks(self):
+        backend = self._backend([])
+        verify = SimpleNamespace(checks=[{"check": "unit", "command": "python3 -m pytest", "exit_code": 1,
+                                          "failed_tests": ["tests/a.py::t"]}])
+        with mock.patch.dict(os.environ, self.ENV), \
+                mock.patch("ts_harness.implementation.base_checkout.prepare", side_effect=OSError("disk full")):
+            self.assertFalse(backend._check_failures_on_base(Path("/r"), self._request(), verify, None))
+            self.assertFalse(backend._check_failures_on_base(Path("/r"), self._request(), verify, None))
+
+    def test_off_does_nothing(self):
+        calls: list[list[str]] = []
+        backend = self._backend(calls)
+        verify = SimpleNamespace(checks=[{"check": "unit", "command": "x", "exit_code": 1, "failed_tests": ["t"]}])
+        with mock.patch.dict(os.environ, {"TS_HARNESS_TEST_BASELINE": "off"}):
+            self.assertFalse(backend._check_failures_on_base(Path("/r"), self._request(), verify, None))
+        self.assertEqual(calls, [])
+
+    def test_known_failures_found_spend_no_fix_pass(self):
+        from ts_harness.implementation import backends
+
+        calls: list[list[str]] = []
+        backend = self._backend(calls)
+        failed = VerifyResult(ok=False, reasons=["unit_tests_failed"], summary="", log_tail="", checks=[
+            {"check": "unit", "command": "python3 -m pytest", "exit_code": 1, "failed_tests": ["tests/a.py::t"]}])
+        passed = VerifyResult(ok=True, reasons=[], summary="verification passed", log_tail="", checks=[
+            {"check": "unit", "command": "python3 -m pytest", "exit_code": 1, "failed_tests": ["tests/a.py::t"],
+             "result": "known_failure"}])
+        seen_known: list = []
+
+        def fake_verify(repo_dir, **kwargs):
+            seen_known.append(list(kwargs.get("known_failures") or []))
+            return failed if len(seen_known) == 1 else passed
+
+        def found(repo_dir, request, verify, test_env):
+            backend._known_failures = [{"id": "tests/a.py::t", "check": "unit"}]
+            return True
+
+        mod = backends.opencode
+        request = SimpleNamespace(base_branch="dev", repo_has_pr_ci=None, work_order_id="PROJ-12",
+                                  work_order_body="Add login validation", pr_url=None)
+        with mock.patch.object(mod, "verify_implementation", side_effect=fake_verify), \
+                mock.patch.object(mod, "list_changed_files", return_value=["src/a.py"]), \
+                mock.patch.object(mod, "stop_stray_processes", return_value=[]), \
+                mock.patch.object(backend, "_revert_undeclared", return_value=[]), \
+                mock.patch.object(backend, "_check_failures_on_base", side_effect=found):
+            failure, _log, passes, _changed, _sec, evidence = backend._verify_with_fixes(
+                Path(tempfile.gettempdir()), request, binary="opencode", provider="p", env={}, branch="b", log="",
+                log_path=Path("/tmp/x.log"), skills_materialized=False)
+        self.assertIsNone(failure)
+        self.assertEqual(passes, 0)
+        self.assertEqual(seen_known, [[], [{"id": "tests/a.py::t", "check": "unit"}]])
+        self.assertEqual(evidence["checks"][0]["result"], "known_failure")
+
+
+class WorkerEnvTests(unittest.TestCase):
+    def test_baseline_switch_reaches_local_and_ecs_workers(self):
+        from ts_harness.coding.launcher import EcsConfig, EcsLauncher, worker_env_names
+
+        environ = {"TS_HARNESS_TEST_BASELINE": "off", "TS_HARNESS_TEST_BASELINE_TIMEOUT": "300"}
+        self.assertTrue({"TS_HARNESS_TEST_BASELINE", "TS_HARNESS_TEST_BASELINE_TIMEOUT"} <= set(worker_env_names(environ)))
+        self.assertNotIn("TS_HARNESS_TEST_BASELINE", worker_env_names({}))
+        config = EcsConfig(cluster="c", task_definition="t", subnets=["s"], security_groups=["g"], region="us-east-1")
+        request = EcsLauncher(config, client=object(), environ=environ).run_task_request({"id": "job-1"}, "tok")
+        env = {e["name"]: e["value"] for e in request["overrides"]["containerOverrides"][0]["environment"]}
+        self.assertEqual(env["TS_HARNESS_TEST_BASELINE"], "off")
+        self.assertEqual(env["TS_HARNESS_TEST_BASELINE_TIMEOUT"], "300")
+
+    def test_instance_env_flows_to_the_launcher(self):
+        common = (REPO / "scripts/phases/lib/common.sh").read_text()
+        self.assertIn("    TS_HARNESS_TEST_BASELINE\n", common)
+        self.assertIn('TS_HARNESS_TEST_BASELINE="${TS_HARNESS_TEST_BASELINE:-}"', common)
+        self.assertIn('echo "export TS_HARNESS_TEST_BASELINE=', (REPO / "scripts/phases/12-compose-up.sh").read_text())
+        self.assertIn("TS_HARNESS_TEST_BASELINE: ${TS_HARNESS_TEST_BASELINE:-}",
+                      (REPO / "docker/docker-compose.coding-jobs.yml").read_text())
 
 
 class KnownFailureVerificationTests(unittest.TestCase):
@@ -305,11 +520,14 @@ class TestHealthRecordTests(unittest.TestCase):
     NOW = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
 
     def _run(self, *, sha="abc", date="2026-11-28", weekday="Sat", known=True, flaky=False, seconds=300.0):
-        baseline = {"source": "computed", "base_sha": sha, "date": date, "weekday": weekday,
-                    "checks": [{"check": "bdd", "exit_code": 1 if known else 0, "seconds": seconds,
-                                "failed_tests": [REPORT_ID] if known else []}],
-                    "known_failures": [{"id": REPORT_ID, "check": "bdd", "excerpt": "Expected Friday"}] if known else [],
-                    "flaky": [{"id": CART_ID, "check": "bdd", "reason": "failed, then passed on an unchanged re-run"}] if flaky else []}
+        tests = {}
+        if known:
+            tests[REPORT_ID] = {"result": "fail", "check": "bdd", "excerpt": "Expected Friday"}
+        else:
+            tests[REPORT_ID] = {"result": "pass", "check": "bdd"}
+        if flaky:
+            tests[CART_ID] = {"result": "flaky", "check": "bdd"}
+        baseline = bl.summarize_entry({"source": "computed", "base_sha": sha, "date": date, "weekday": weekday, "tests": tests})
         return {"repo_url": "https://github.com/org/web.git", "base_branch": "dev", "work_order_id": "PROJ-12",
                 "test_baseline": baseline, "verification": {"checks": [
                     {"check": "bdd", "exit_code": 0, "seconds": seconds, "full": True,
@@ -358,6 +576,18 @@ class TestHealthRecordTests(unittest.TestCase):
         self.assertEqual(test["status"], "date_dependent")
         self.assertIn("weekends only", th.date_pattern(test))
         self.assertIn("Date-dependent", th.bug_summary("org/web", REPORT_ID, test))
+
+    def test_a_full_pass_on_the_same_base_another_day_counts_as_a_pass(self):
+        state = th.update_tests({}, self._run(date="2026-11-28", weekday="Sat"), self.NOW)
+        later = {"repo_url": "x", "work_order_id": "PROJ-14",
+                 "test_baseline": {"source": "none", "base_sha": "abc", "date": "2026-11-30", "weekday": "Mon", "tests": {}},
+                 "verification": {"checks": [{"check": "bdd", "exit_code": 0, "full": True, "seconds": 1.0}]}}
+        state = th.update_tests(state, later, self.NOW + timedelta(days=2))
+        self.assertEqual(state["tests"][REPORT_ID]["status"], "date_dependent")
+        # A change that fixed the test (a base-branch fix) proves nothing about the base.
+        fixed = {**later, "verification": {**later["verification"], "base_branch_fixes": [{"path": "f"}]}}
+        state2 = th.update_tests(th.update_tests({}, self._run(), self.NOW), fixed, self.NOW + timedelta(days=2))
+        self.assertEqual(state2["tests"][REPORT_ID]["status"], "known_failure")
 
     def test_flaky_in_baseline_and_runner_retry(self):
         state = th.update_tests({}, self._run(known=False, flaky=True), self.NOW)

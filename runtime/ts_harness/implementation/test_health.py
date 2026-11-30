@@ -5,26 +5,28 @@ Coding workers hold only their job token, so they cannot read or write ``runtime
 does it on their behalf, around each job:
 
 - before: :func:`with_test_baseline` puts the cached baselines of the job's repository and base
-  branch into its spec (``test_baseline``); the worker reuses the one for its base commit and date
-  or runs a new one (``implementation/baseline.py``);
+  branch into its spec (``test_baseline``); the worker reuses the per-test results for its base
+  commit and date, and checks on the base only the failing tests it has no result for
+  (``implementation/baseline.py``);
 - after: :func:`record_run` (the workflow runner, for a finished job; ``run_coding_request`` for an
-  in-process run) caches the baseline the run computed, updates the per-test record, proposes a bug
+  in-process run) merges the run's base results into the cache, updates the per-test record, proposes a bug
   for each new known failure, and appends the run's check durations.
 
 State in ``runtime_kv``:
 
 - ``test-baseline`` / ``<repo>@<branch>``: ``{"entries": [baseline, ...]}``, newest ``MAX_ENTRIES``
-  (one per base commit and date);
+  (one per base commit and date, with a result per test checked);
 - ``test-health`` / ``<repo>``: ``{"tests": {id: record}, "runs": [run, ...]}``;
 - ``test-health`` / ``_repos``: the repositories recorded, for the digest; ``_digest``: when it last ran.
 
 Heuristics, kept simple enough to explain in a bug report:
 
 - **known failure**: failed on the base branch, and failed again on an unchanged re-run;
-- **flaky**: failed and then passed with nothing changed, in the same run (the baseline's re-run,
+- **flaky**: failed and then passed with nothing changed, in the same run (the re-run on the base,
   Playwright's own retry, or a fix pass that changed no file before the re-check passed it);
-- **date-dependent**: on the same base commit it failed on some dates and passed on others (the
-  baseline runs again when the date changes); "weekends only" when every failing date was a
+- **date-dependent**: on the same base commit it failed on some dates and passed on others (cached
+  results are per date, so a later failure is checked again; a full passing run of a change on the
+  same base that did not touch the test counts as a pass that day); "weekends only" when every failing date was a
   Saturday or Sunday and it passed on a weekday.
 
 Bugs: each known failure, date-dependent test, and test flaky in two or more runs gets ONE proposed
@@ -154,14 +156,20 @@ def with_test_baseline(spec: dict[str, Any], *, memory: Any = None) -> dict[str,
 
 
 def merge_baseline(value: Any, entry: dict[str, Any]) -> dict[str, Any]:
-    """The cache with ``entry`` added (replacing the one for the same commit and date), newest kept."""
+    """The cache with ``entry``'s per-test results merged into the entry for the same base commit and
+    date (two tickets check different tests), newest ``MAX_ENTRIES`` kept."""
+    from ts_harness.implementation.baseline import summarize_entry
+
     clean = {k: v for k, v in entry.items() if k not in {"source", "stale"}}
-    entries = [
-        e for e in ((value or {}).get("entries") or [])
-        if isinstance(e, dict) and (e.get("base_sha"), e.get("date")) != (clean.get("base_sha"), clean.get("date"))
-    ]
+    key = (clean.get("base_sha"), clean.get("date"))
+    entries = [e for e in ((value or {}).get("entries") or []) if isinstance(e, dict)]
+    same = next((e for e in entries if (e.get("base_sha"), e.get("date")) == key), None)
+    if same is not None:
+        clean = {**same, **clean, "tests": {**(same.get("tests") or {}), **(clean.get("tests") or {})}}
+    clean = summarize_entry(clean)
+    entries = [e for e in entries if (e.get("base_sha"), e.get("date")) != key]
     entries.append(clean)
-    entries.sort(key=lambda e: str(e.get("computed_at") or e.get("date") or ""))
+    entries.sort(key=lambda e: str(e.get("date") or ""))
     return {**(value or {}), "entries": entries[-MAX_ENTRIES:]}
 
 
@@ -223,30 +231,31 @@ def update_tests(state: dict[str, Any], run: dict[str, Any], now: datetime) -> d
         return test
 
     baseline = run.get("test_baseline") if isinstance(run.get("test_baseline"), dict) else {}
-    if baseline.get("base_sha") and baseline.get("source") == "computed":
-        sha, date, weekday = str(baseline["base_sha"]), str(baseline.get("date") or ""), str(baseline.get("weekday") or "")
-        failing = set()
-        for item in baseline.get("known_failures") or []:
-            if isinstance(item, dict) and item.get("id"):
-                failing.add(item["id"])
-                test = entry(item["id"], str(item.get("check") or ""), str(item.get("excerpt") or ""))
+    sha, date, weekday = str(baseline.get("base_sha") or ""), str(baseline.get("date") or ""), str(baseline.get("weekday") or "")
+    if sha and baseline.get("source") == "computed":
+        for ident, item in (baseline.get("tests") or {}).items():
+            if not isinstance(item, dict):
+                continue
+            result = item.get("result")
+            if result == "fail":
+                test = entry(ident, str(item.get("check") or ""), str(item.get("excerpt") or ""))
                 test["base_sha"] = sha
                 _observe(test, sha, date, weekday, True)
-        for item in baseline.get("flaky") or []:
-            if isinstance(item, dict) and item.get("id"):
-                test = entry(item["id"], str(item.get("check") or ""), str(item.get("excerpt") or ""))
-                _flaky_event(test, f"baseline:{sha[:12]}:{date}", str(item.get("reason") or ""))
-        # A tracked test the base ran cleanly this time passed on this commit and date.
-        completed = {
-            str(c.get("check")) for c in baseline.get("checks") or []
-            if isinstance(c, dict) and "exit_code" in c and not c.get("incomplete") and not c.get("unidentified")
-        }
-        flaky_now = {item.get("id") for item in baseline.get("flaky") or [] if isinstance(item, dict)}
+            elif result == "flaky":
+                test = entry(ident, str(item.get("check") or ""), str(item.get("excerpt") or ""))
+                _flaky_event(test, f"baseline:{sha[:12]}:{date}", "failed on the base branch, then passed on an unchanged re-run")
+            elif result == "pass" and ident in tests and tests[ident].get("observations"):
+                _observe(tests[ident], sha, date, weekday, False)
+    verification = run.get("verification") if isinstance(run.get("verification"), dict) else {}
+    if sha and date and not verification.get("base_branch_fixes"):
+        # A tracked base failure passed in a full run of a change on this base that did not touch it:
+        # it passes on this commit today (how a test that fails only on some dates shows itself).
+        passed = {str(c.get("check")) for c in _checks(verification) if c.get("full") and c.get("exit_code") == 0}
+        checked = {i for i, item in (baseline.get("tests") or {}).items() if isinstance(item, dict)}
         for ident, test in tests.items():
-            if ident not in failing and ident not in flaky_now and test.get("check") in completed and test.get("observations"):
+            if test.get("check") in passed and test.get("observations") and ident not in checked:
                 _observe(test, sha, date, weekday, False)
     run_key = f"run:{run.get('work_order_id') or ''}:{now.date().isoformat()}"
-    verification = run.get("verification") if isinstance(run.get("verification"), dict) else {}
     for check in _checks(verification):
         for ident in check.get("flaky_tests") or []:
             _flaky_event(entry(str(ident), str(check.get("check") or "")), f"{run_key}:retry", "the test runner's own retry passed it")
@@ -267,7 +276,7 @@ def _checks(verification: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def run_record(run: dict[str, Any], now: datetime) -> dict[str, Any] | None:
-    """The durations of ``run``'s test checks (and of its baseline's), or None when it has none."""
+    """The durations of ``run``'s test checks, or None when it has none."""
     checks: list[dict[str, Any]] = []
     verification = run.get("verification") if isinstance(run.get("verification"), dict) else {}
     for check in _checks(verification):
@@ -280,19 +289,6 @@ def run_record(run: dict[str, Any], now: datetime) -> dict[str, Any] | None:
             "passed": check.get("exit_code") == 0 or check.get("result") == "known_failure",
             "slowest": list(check.get("slowest") or [])[:5],
         })
-    baseline = run.get("test_baseline") if isinstance(run.get("test_baseline"), dict) else {}
-    if baseline.get("source") == "computed":
-        for check in baseline.get("checks") or []:
-            if isinstance(check, dict) and isinstance(check.get("seconds"), (int, float)) and not check.get("incomplete"):
-                checks.append({
-                    "check": str(check.get("check")),
-                    "seconds": float(check["seconds"]),
-                    "full": True,
-                    # The base's whole suite ran to the end (its failures are the known ones).
-                    "passed": check.get("exit_code") == 0 or bool(check.get("failed_tests")),
-                    "slowest": list(check.get("slowest") or [])[:5],
-                    "baseline": True,
-                })
     if not checks:
         return None
     return {"at": _iso(now), "work_order_id": str(run.get("work_order_id") or ""), "checks": checks}

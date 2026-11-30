@@ -62,8 +62,8 @@ Then:
    finding naming the file and why it does not belong.
    **Known failures on the base branch.** `input.prs[].known_base_failures`
    lists tests that already fail on the unmodified base branch (identifier,
-   check, base SHA, date), found by the harness before the agent changed
-   anything. `input.prs[].base_branch_fixes` lists files the agent changed to
+   check, base SHA, date): when the change's tests failed, the harness ran
+   those same tests on the base commit and they failed there too. `input.prs[].base_branch_fixes` lists files the agent changed to
    fix one of them, each with its reason (it starts `base-branch fix:`). A
    change that fixes a known base failure (a test fixture that used
    "yesterday" without pinning the clock, say) is **not** out of scope: do not

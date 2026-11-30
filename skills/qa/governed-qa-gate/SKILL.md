@@ -67,7 +67,7 @@ Then:
    (a file "not loaded by any test" is 0%).
    `host_verify_summary` may list **known failures on the base branch**: tests
    that already fail on the unmodified base branch before this change (the
-   harness ran the base first), and a check marked `known failure` failed only
+   harness re-ran the failing tests on the base), and a check marked `known failure` failed only
    on those tests. A known failure is not a defect of this ticket and is not a
    reason to fail it; a change that fixes one (listed under base-branch fixes)
    is not out of scope. A test that fails and is not in that list is judged as
