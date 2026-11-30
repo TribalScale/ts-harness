@@ -728,10 +728,23 @@ def keep_intake_answer(session: SessionRecord, text: str) -> dict[str, Any]:
     waiting = task_awaiting_intake_response(list(get_workflow_engine().get_status(workflow_id).get("tasks") or []))
     if waiting is None:
         return {"error": "workflow is not awaiting intake answers"}
-    task_input = waiting.get("input") if isinstance(waiting.get("input"), dict) else {}
-    answers = [*(task_input.get("answers") or []), (text or "").strip()]
-    get_memory_client().patch_task_input(str(waiting["id"]), {**task_input, "answers": answers})
+    answers = _append_answer(get_memory_client(), waiting, text)
     return {"status": "answer_recorded", "workflow_id": workflow_id, "task_id": str(waiting.get("id")), "answers": len(answers)}
+
+
+def _append_answer(memory: Any, task: dict[str, Any], text: str) -> list[Any]:
+    """Add a reply to the task's ``answers`` as stored now (two quick replies both stay)."""
+    from ts_harness.memory.task_input import update_task_input
+
+    answer = (text or "").strip()
+    appended: list[Any] = []
+
+    def compute(stored: dict[str, Any]) -> dict[str, Any]:
+        appended[:] = [*(stored.get("answers") or []), answer]
+        return {"answers": list(appended)}
+
+    update_task_input(memory, task, compute, actor="orchestrator")
+    return appended
 
 
 def intake_answers_for_draft(session: SessionRecord, user_text: str) -> str:
@@ -878,9 +891,7 @@ def record_intake_answer(session: SessionRecord, gate: dict[str, Any], user_text
     """Keep a non-ready intake reply on the gate. It is folded into the reply on approval."""
     from ts_harness.memory.client import get_memory_client
 
-    task_input = gate.get("input") if isinstance(gate.get("input"), dict) else {}
-    answers = [*(task_input.get("answers") or []), (user_text or "").strip()]
-    get_memory_client().patch_task_input(str(gate["id"]), {**task_input, "answers": answers})
+    answers = _append_answer(get_memory_client(), gate, user_text)
     return {"status": "answer_recorded", "task_id": str(gate.get("id")), "answers": len(answers)}
 
 

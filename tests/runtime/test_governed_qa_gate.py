@@ -170,6 +170,12 @@ class _FakeMergeMemory:
                 task["input"] = dict(input_data)
         return {"id": task_id}
 
+    def merge_task_input(self, task_id, set=None, remove=None, *, actor="workflow-runner", expected_version=None):  # noqa: A002
+        current = next((t for t in self._tasks if str(t.get("id")) == str(task_id)), {})
+        merged = {**(current.get("input") or {}), **(set or {})}
+        self.patch_task_input(task_id, {k: v for k, v in merged.items() if k not in (remove or [])}, actor=actor)
+        return {"id": task_id, "input": dict(current.get("input") or merged)}
+
     def resume_external(self, workflow_id, *, event_type, payload, actor, task_output=None):
         self.resumed.append(
             {"event_type": event_type, "payload": payload, "task_output": task_output}

@@ -153,7 +153,7 @@ class ArbitrateOneTests(unittest.TestCase):
         with patch("ts_harness.workflows.human_decisions.stuck_summary", return_value=summary or _summary()), \
                 patch.object(sa.triage, "project_autonomy", return_value="autonomous"):
             out = sa.arbitrate_one(engine, task, memory=memory, model_call=model)
-        saved = engine.client.patch_task_input.call_args_list[-1].args[1][sa.ARBITER_KEY]
+        saved = engine.client.merge_task_input.call_args_list[-1].args[1][sa.ARBITER_KEY]
         return out, engine, saved, prompts
 
     def test_it_revises_through_the_inbox_decision_path_and_records_it(self):
@@ -231,24 +231,14 @@ if __name__ == "__main__":
 
 
 class StaleWriteTests(unittest.TestCase):
-    def test_the_arbiters_note_does_not_bring_back_a_cleared_decision_flag(self):
+    def test_the_arbiters_note_is_merged_as_one_key(self):
         # It read the step before judging; meanwhile a retry cleared the flag and the step runs again.
-        stale = _task()
-        now = {**stale, "status": "blocked", "error": "awaiting_external:coding.finished",
-               "input": {"work_order_id": "PROJ-1"}}
+        # Writing only its own key leaves the stored input (and the cleared flag) as it is now.
         client = MagicMock()
-        client.get_workflow.return_value = {"tasks": [now]}
-        sa._save(client, stale, {"label": ""})
-        written = client.patch_task_input.call_args.args[1]
-        self.assertNotIn(HUMAN_DECISION_KEY, written)
-        self.assertEqual(written["work_order_id"], "PROJ-1")
-        self.assertEqual(written[sa.ARBITER_KEY], {"label": ""})
-
-    def test_without_a_fresh_read_it_falls_back_to_the_copy_in_hand(self):
-        client = MagicMock()
-        client.get_workflow.side_effect = RuntimeError("memory API down")
-        sa._save(client, _task(), {"label": "x"})
-        self.assertIn(HUMAN_DECISION_KEY, client.patch_task_input.call_args.args[1])
+        sa._save(client, _task(), {"label": ""})
+        client.patch_task_input.assert_not_called()
+        self.assertEqual(client.merge_task_input.call_args.args[1], {sa.ARBITER_KEY: {"label": ""}})
+        self.assertNotIn(HUMAN_DECISION_KEY, client.merge_task_input.call_args.args[1])
 
 
 class LeaseHolderTests(unittest.TestCase):

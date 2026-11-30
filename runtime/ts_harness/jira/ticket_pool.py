@@ -392,7 +392,7 @@ def refill(ctx: Any, task: dict[str, Any], *, jira: Any = None) -> list[dict[str
                 shared=_shared(fill_input), items=chosen, actor=ctx.actor, version=fill_input.get("_child_version"))
     pinned = children + new
     options = {**(_task_input(task).get("_wait_options") or {}), "children": pinned}
-    memory.patch_task_input(str(task["id"]), {**_task_input(task), "_wait_options": options}, actor=ctx.actor)
+    memory.merge_task_input(str(task["id"]), {"_wait_options": options}, actor=ctx.actor)
     task.setdefault("input", {})["_wait_options"] = options
     logger.info("ticket pool %s started %s", task.get("workflow_id"), [c["label"] for c in new])
     return pinned

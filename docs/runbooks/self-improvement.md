@@ -27,7 +27,7 @@ Code: `runtime/ts_harness/improvement/versions.py`.
 
 At dispatch, the workflow runner (`scripts/workflow-runner.py`, `_stamp_versions`) builds a
 `versions` dict for the step and stores it on the task input under the reserved key `_versions`
-(one `PATCH /workflow/task/<id>/input`, skipped when unchanged). For a coding step the coding job
+(one `POST /workflow/task/<id>/input/merge` of that key only, skipped when unchanged). For a coding step the coding job
 spec gets it too, as `versions`, with the job's models and pre-push review variant
 (`coding_job_stage.with_versions`); the memory API returns it on the job record.
 

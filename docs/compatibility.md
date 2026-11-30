@@ -125,7 +125,7 @@ Gate list is driven by `config/release-gates.yaml`. Session metadata uses generi
 
 Apply migration `015_workflow_superseded.sql` for explicit `superseded` workflow status and `superseded_by_workflow_id`.
 
-Hook engine memory-api endpoints: `PATCH /workflow/task/{id}/input`, `POST /workflow/resume-external`, `GET /workflows/{id}/children`, `POST /workflows/{id}/cancel`, `POST /workflows/{id}/complete`. Channel tools: `cancel_workflow`, `resume_external_event`. See [workflow-hooks.md](architecture/workflow-hooks.md).
+Hook engine memory-api endpoints: `POST /workflow/task/{id}/input/merge` (atomic key merge with an optional `expected_version`; `PATCH /workflow/task/{id}/input` still replaces), `POST /workflow/resume-external`, `GET /workflows/{id}/children`, `POST /workflows/{id}/cancel`, `POST /workflows/{id}/complete`. Channel tools: `cancel_workflow`, `resume_external_event`. See [workflow-hooks.md](architecture/workflow-hooks.md).
 
 ## In-flight workflow skeleton versions
 

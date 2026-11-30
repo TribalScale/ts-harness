@@ -89,6 +89,11 @@ class FakeMemory:
                     task["input"] = dict(input_data)
         return {"status": "ok"}
 
+    def merge_task_input(self, task_id: str, set=None, remove=None, *, actor: str = "", expected_version=None):  # noqa: A002
+        current = next((t for ts in self.tasks.values() for t in ts if t["id"] == task_id), {})
+        merged = {**self.patched.get(task_id, current.get("input") or {}), **(set or {})}
+        return self.patch_task_input(task_id, {k: v for k, v in merged.items() if k not in (remove or [])}, actor=actor)
+
     def block_task_api(self, task_id: str, reason: str, *, output=None, actor: str = "") -> dict[str, Any]:
         self.blocked.append((task_id, reason))
         return {"status": "blocked"}

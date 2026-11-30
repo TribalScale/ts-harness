@@ -146,7 +146,7 @@ class CheckReadyTests(unittest.TestCase):
                            model_call=_model({"status": "assumptions", "work_order": WORK_ORDER,
                                               "questions": ["Hide rows with zero comments?"],
                                               "assumptions": [{"text": "zero counts are hidden", "kind": "behaviour"}]}))
-        mark = memory.patch_task_input.call_args.args[1][HUMAN_DECISION_KEY]
+        mark = memory.merge_task_input.call_args.args[1][HUMAN_DECISION_KEY]
         self.assertEqual((mark["reason"], mark["jira_issue_key"]), ("ticket_not_ready", "PROJ-7"))
 
     def test_go_ahead_after_the_questions_builds_with_the_assumptions_listed(self):

@@ -53,6 +53,12 @@ class FakeMemory:
         self._task(task_id)["input"] = copy.deepcopy(input_data)
         return {"id": task_id}
 
+    def merge_task_input(self, task_id: str, set=None, remove=None, *, actor: str = "", expected_version=None):  # noqa: A002
+        task = self._task(task_id)
+        merged = {**(task.get("input") or {}), **copy.deepcopy(set or {})}
+        task["input"] = {k: v for k, v in merged.items() if k not in (remove or [])}
+        return {"id": task_id, "input": copy.deepcopy(task["input"])}
+
     def kv_get(self, namespace: str, key: str) -> dict[str, Any]:
         value, version = self.kv.get((namespace, key), (None, 0))
         return {"value": copy.deepcopy(value), "version": version}

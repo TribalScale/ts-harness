@@ -202,7 +202,7 @@ class ImplementIntakeTests(unittest.TestCase):
                 }
             }
         }
-        client.patch_task_input.return_value = {"ok": True}
+        client.merge_task_input.return_value = {"ok": True}
         skeleton = load_skeleton("work_orders_from_prd")
         stage = skeleton.stage("prepare_work_order_delivery")
         ctx = HookContext(
@@ -217,7 +217,7 @@ class ImplementIntakeTests(unittest.TestCase):
             extras={},
         )
         hydrate_input.handle(ctx)
-        merged = client.patch_task_input.call_args.args[1]
+        merged = client.merge_task_input.call_args.args[1]
         self.assertEqual(merged["completed_work_order_ids"], ["WO-001"])
 
     def test_hydrate_loads_planning_packs_for_implement(self):
@@ -234,7 +234,7 @@ class ImplementIntakeTests(unittest.TestCase):
         client.get_program.return_value = {
             "program": {"metadata": {"artifacts": packs}},
         }
-        client.patch_task_input.return_value = {"ok": True}
+        client.merge_task_input.return_value = {"ok": True}
         skeleton = load_skeleton("deliver_work_order")
         stage = skeleton.stage("deliver_work_order")
         ctx = HookContext(
@@ -249,7 +249,7 @@ class ImplementIntakeTests(unittest.TestCase):
             extras={},
         )
         hydrate_input.handle(ctx)
-        merged = client.patch_task_input.call_args.args[1]
+        merged = client.merge_task_input.call_args.args[1]
         self.assertEqual(merged["refinery_artifacts"], packs["refinery_artifacts"])
         self.assertEqual(merged["foundry_artifacts"], packs["foundry_artifacts"])
         self.assertEqual(merged["planner_artifacts"], packs["planner_artifacts"])

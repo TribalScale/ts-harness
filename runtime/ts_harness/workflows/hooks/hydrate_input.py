@@ -188,8 +188,7 @@ def handle(ctx: HookContext) -> dict[str, Any]:
             extras=extras,
         )
     )
-    merged = {**(ctx.task.get("input") or {}), **resolved}
-    return ctx.memory_client.patch_task_input(str(ctx.task["id"]), merged, actor=ctx.actor)
+    return ctx.memory_client.merge_task_input(str(ctx.task["id"]), resolved, actor=ctx.actor)
 
 
 def fill_missing_inputs(memory_client: Any, task: dict[str, Any], stage: Any) -> dict[str, Any]:
@@ -243,8 +242,7 @@ def hydrate_downstream(ctx: HookContext, downstream: list[str]) -> list[dict[str
                 extras=extras,
             )
         )
-        merged = {**(target.get("input") or {}), **resolved}
         results.append(
-            ctx.memory_client.patch_task_input(str(target["id"]), merged, actor=ctx.actor),
+            ctx.memory_client.merge_task_input(str(target["id"]), resolved, actor=ctx.actor),
         )
     return results

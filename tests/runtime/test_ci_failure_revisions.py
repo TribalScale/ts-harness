@@ -141,7 +141,7 @@ class FailedRunParkingTests(unittest.TestCase):
         engine = self._engine(task)
         ctx = self._ctx("deliver_work_order")
         engine._park_failed_run_for_a_human(ctx, task, task["error"])
-        task_id, patched = engine.client.patch_task_input.call_args.args
+        task_id, patched = engine.client.merge_task_input.call_args.args
         self.assertEqual(task_id, "t-1")
         self.assertEqual(patched[human_decisions.HUMAN_DECISION_KEY]["reason"], "failed_run")
         self.assertFalse(_is_terminal_block({**task, "input": patched}))
@@ -153,4 +153,4 @@ class FailedRunParkingTests(unittest.TestCase):
             engine = self._engine(task)
             engine._park_failed_run_for_a_human(self._ctx(step), task, error)
             with self.subTest(step=step):
-                engine.client.patch_task_input.assert_not_called()
+                engine.client.merge_task_input.assert_not_called()

@@ -71,7 +71,7 @@ class HumanDecisionTests(unittest.TestCase):
         result = self.engine.on_task_transition(finalize, "blocked", dispatch_result={"output": finalize["output"]}, error=ERROR)
 
         self.assertEqual(result["status"], "revision_limit")
-        task_id, patched = self.client.patch_task_input.call_args.args
+        task_id, patched = self.client.merge_task_input.call_args.args
         self.assertEqual(task_id, "finalize-4")
         self.assertEqual(patched["_awaiting_human_decision"]["reason"], "revision_limit")
         text = self.notified[-1]["channel_text"]
@@ -94,7 +94,7 @@ class HumanDecisionTests(unittest.TestCase):
         result = self.engine.on_task_transition(finalize, "blocked", dispatch_result={"output": finalize["output"]}, error=ERROR)
 
         self.assertEqual((result["status"], result["reason"]), ("revision_limit", "conflicting_feedback"))
-        _task_id, patched = self.client.patch_task_input.call_args.args
+        _task_id, patched = self.client.merge_task_input.call_args.args
         self.assertEqual(patched["_awaiting_human_decision"]["reason"], "conflicting_feedback")
         text = self.notified[-1]["channel_text"]
         self.assertIn("Code review: Sort explicitly.", text)
@@ -138,7 +138,8 @@ class HumanDecisionTests(unittest.TestCase):
         kwargs = self.client.resume_blocked_task.call_args.kwargs
         self.assertEqual(task_id, "finalize-4")
         self.assertEqual(kwargs["input_patch"]["_human_accept"]["actor"], "alice")
-        self.assertIsNone(kwargs["input_patch"]["_awaiting_human_decision"])
+        self.assertNotIn("_awaiting_human_decision", kwargs["input_patch"])
+        self.assertEqual(kwargs["input_remove"], ["_awaiting_human_decision"])
         self.assertIn("alice accepted WO-003 as it is", self.notified[-1]["channel_text"])
 
     def test_stop_ends_the_work_order_and_lets_the_wave_see_it_failed(self):
@@ -147,8 +148,9 @@ class HumanDecisionTests(unittest.TestCase):
         result = self.engine.decide_blocked_step("wf-d", "finalize-4", "stop", actor="alice")
 
         self.assertEqual(result["status"], "stopped")
-        task_id, patched = self.client.patch_task_input.call_args.args
-        self.assertIsNone(patched["_awaiting_human_decision"])
+        stop_merge = self.client.merge_task_input.call_args
+        self.assertEqual(stop_merge.args, ("finalize-4",))
+        self.assertEqual(stop_merge.kwargs["remove"], ["_awaiting_human_decision"])
         block_args = self.client.block_task_api.call_args
         self.assertEqual(block_args.args[0], "finalize-4")
         self.assertTrue(block_args.args[1].startswith("stopped_by_human: alice"))
@@ -235,7 +237,8 @@ class RetryDecisionTests(unittest.TestCase):
             result = human_decisions.decide(engine, "wf", "t1", "retry", actor="dana@example.com")
         self.assertEqual(result["status"], "retried")
         engine.client.resume_blocked_task.assert_called_once_with(
-            "t1", actor="dana@example.com", input_patch={"_awaiting_human_decision": None}, reason="retried by dana@example.com")
+            "t1", actor="dana@example.com", input_patch={}, input_remove=["_awaiting_human_decision"],
+            reason="retried by dana@example.com")
         self.assertIn("retry", human_decisions.available_decisions(skeleton.stage("deliver_work_order")))
 
     def test_retry_works_from_chat_and_pr_comments(self):

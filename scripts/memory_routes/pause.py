@@ -232,13 +232,13 @@ def release_paused_tasks(conn, body: dict[str, Any]) -> dict[str, Any]:
                        lock_expires_at = NULL,
                        attempt = GREATEST(attempt - 1, 0),
                        next_attempt_at = now(),
-                       input = COALESCE(input, '{}'::jsonb) || jsonb_build_object(
-                           %s::text, NULL,
+                       input = (COALESCE(input, '{}'::jsonb) || jsonb_build_object(
                            %s::text, COALESCE(input -> %s, '{}'::jsonb)
-                                     || jsonb_build_object('resumed_at', now(), 'resumed_by', %s::text))
+                                     || jsonb_build_object('resumed_at', now(), 'resumed_by', %s::text)))
+                               - %s::text
                  WHERE id = %s AND status = 'blocked' AND error = %s
                 """,
-                (HOLD_KEY, LAST_KEY, HOLD_KEY, actor, row["id"], WAIT_ERROR),
+                (LAST_KEY, HOLD_KEY, actor, HOLD_KEY, row["id"], WAIT_ERROR),
             )
             if getattr(cur, "rowcount", 1) == 0:
                 continue
