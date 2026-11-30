@@ -458,6 +458,14 @@ class SharedStateContractTests(unittest.TestCase):
         runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
         self.assertEqual(runner[name], f"${{{name}:-}}")
 
+    def test_the_workflow_runner_never_runs_the_cron_scheduler(self):
+        # Workflow code there builds the runtime state, which starts a scheduler; with agent-runtime's
+        # every system cron job ran twice.
+        runner = _compose("docker-compose.workflow-runner.yml")["services"]["workflow-runner"]["environment"]
+        self.assertEqual(runner["TS_HARNESS_SCHEDULER_DISABLED"], "true")
+        runtime = _compose("docker-compose.agent-runtime.yml")["services"]["agent-runtime"].get("environment") or {}
+        self.assertNotEqual(str(runtime.get("TS_HARNESS_SCHEDULER_DISABLED", "")).lower(), "true")
+
     def test_out_of_memory_retry_ceiling_flows_from_instance_env_to_the_runner(self):
         # The runner sizes an out-of-memory retry; without this the ceiling stayed at 6g.
         name = "CODING_WORKER_MAX_MEMORY"

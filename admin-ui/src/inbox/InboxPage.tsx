@@ -130,6 +130,25 @@ type ArbiterView = {
   actions?: { action?: string; reason?: string; at?: string }[] | null;
 };
 
+/** Why a coding step is waiting, from the reason it was parked with. Only a revision limit means
+ * the automatic revisions are used up; a first run that failed is not "out of revisions". */
+export function stuckSummary(reason: string, workOrder: string, step: string): string {
+  switch (reason) {
+    case "revision_limit":
+      return `${workOrder} stopped at ${step} after using all automatic revisions. Revise again gives OpenCode a fresh set of revisions, accept continues the delivery as it is, and stop ends the work order.`;
+    case "run_limit":
+      return `${workOrder} stopped at ${step} after reaching the limit of coding runs for one ticket. Revise runs it again anyway, with your guidance; stop ends the work order.`;
+    case "failed_run":
+      return `${workOrder}'s coding run failed at ${step} (this is not a revision limit). The harness may retry it on its own; Revise runs it again now, with your guidance if you add some, and stop ends the work order.`;
+    case "conflicting_feedback":
+      return `${workOrder} stopped at ${step} because code review and QA ask for opposite changes. Revise with guidance on which way to go, accept continues as it is, and stop ends the work order.`;
+    case "ticket_not_ready":
+      return `${workOrder} is waiting at ${step} for answers to its open questions before it can be built.`;
+    default:
+      return `${workOrder} stopped at ${step} and is waiting for your decision. Revise runs it again with your guidance, accept continues as it is, and stop ends the work order.`;
+  }
+}
+
 function stuckDecisions(
   meta: Record<string, unknown> | null | undefined,
 ): StuckDecision[] {
@@ -727,12 +746,7 @@ export function InboxPage({
         <section className="detail-card">
           <h3>Summary</h3>
           {codingRun ? (
-            <p>
-              {workOrder} stopped at <span className="mono">{step}</span> after
-              using all automatic revisions. Revise again gives OpenCode a fresh
-              set of revisions, accept continues the delivery as it is, and stop
-              ends the work order.
-            </p>
+            <p>{stuckSummary(String(meta.reason || ""), workOrder, step)}</p>
           ) : (
             <p>
               <span className="mono">{step}</span> stopped after its automatic
