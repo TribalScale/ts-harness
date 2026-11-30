@@ -374,10 +374,25 @@ class WorkflowContractTests(unittest.TestCase):
         executed_params = [p for _, params in cursor.calls for p in (params or ())]
         self.assertIn("status = 'pending'", executed_sql)
         self.assertIn("status = 'blocked'", executed_sql)
-        self.assertIn("input = COALESCE(input, '{}'::jsonb) || %s::jsonb", executed_sql)
+        self.assertIn("input = (COALESCE(input, '{}'::jsonb) || %s::jsonb) - %s::text[]", executed_sql)
         self.assertIn("NOT LIKE 'awaiting%%'", executed_sql)
         self.assertIn('{"_human_accept": {"actor": "alice"}}', executed_params)
+        self.assertIn([], executed_params)
         self.assertNotIn("POWER(2", executed_sql)
+
+    def test_resume_blocked_task_drops_the_keys_it_is_told_to_remove(self):
+        gateway = load_gateway()
+        cursor = FakeCursor()
+        gateway.resume_blocked_task(
+            FakeConnection(cursor),
+            {"id": "00000000-0000-4000-8000-000000000001", "actor": "alice", "input": {"qa_feedback": "x"},
+             "remove": ["_awaiting_human_decision"]},
+        )
+        self.assertIn(["_awaiting_human_decision"], cursor.calls[0][1])
+        with self.assertRaises(ValueError):
+            gateway.resume_blocked_task(
+                FakeConnection(FakeCursor()), {"id": "00000000-0000-4000-8000-000000000001", "remove": "x"}
+            )
 
     def test_list_stuck_tasks_returns_parked_steps_of_running_workflows_for_the_tenant(self):
         gateway = load_gateway()

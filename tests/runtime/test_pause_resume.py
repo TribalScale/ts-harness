@@ -686,7 +686,7 @@ class PauseSqlTests(PgTestCase):
         row = self.stored(task)
         self.assertEqual((row["status"], row["error"], row["expected_event_type"]), ("pending", None, None))
         self.assertEqual(row["input"]["review_feedback"], "Persist the empty state")
-        self.assertIsNone(row["input"][pause.HOLD_KEY])
+        self.assertNotIn(pause.HOLD_KEY, row["input"])
         self.assertEqual((row["input"][pause.LAST_KEY]["kind"], row["input"][pause.LAST_KEY]["resumed_by"]), ("revision", "bob"))
 
     def test_the_claim_skips_queued_jobs_of_a_paused_ticket_and_never_cancels_them(self):

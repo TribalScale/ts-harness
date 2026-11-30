@@ -8,6 +8,7 @@ import os
 import urllib.error
 import urllib.request
 
+from ts_harness.memory.task_input import task_input_merge_body
 from ts_harness.tools.policy import ToolPolicyContext
 
 
@@ -284,12 +285,36 @@ class MemoryClient:
         }
         return self._request("GET", f"/decisions?{urlencode(params)}")
 
-    def patch_task_input(self, task_id: str, input_data: dict[str, Any], *, actor: str = "orchestrator") -> dict[str, Any]:
-        return self._request(
-            "PATCH",
-            f"/workflow/task/{task_id}/input",
-            {"input": input_data, "actor": actor},
-        )
+    def patch_task_input(
+        self,
+        task_id: str,
+        input_data: dict[str, Any],
+        *,
+        actor: str = "orchestrator",
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Replace a step's whole input. Prefer ``merge_task_input``: a replace built from an older
+        copy undoes what changed since. With ``expected_version`` a moved version raises
+        ``MemoryApiConflict`` (code ``input_version_conflict``)."""
+        body: dict[str, Any] = {"input": input_data, "actor": actor}
+        if expected_version is not None:
+            body["expected_version"] = int(expected_version)
+        return self._request("PATCH", f"/workflow/task/{task_id}/input", body)
+
+    def merge_task_input(
+        self,
+        task_id: str,
+        set: dict[str, Any] | None = None,  # noqa: A002 - mirrors the API field
+        remove: list[str] | None = None,
+        *,
+        actor: str,
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Set and remove top-level keys of a step's input in one atomic update; other keys keep
+        what is stored now. Returns ``{"id", "input", "input_version"}``."""
+        return self._request("POST", f"/workflow/task/{task_id}/input/merge", task_input_merge_body(
+            set, remove, actor=actor, expected_version=expected_version
+        ))
 
     def patch_task_output(
         self, task_id: str, output: dict[str, Any], *, actor: str = "orchestrator", reason: str = ""
@@ -436,13 +461,15 @@ class MemoryClient:
         *,
         actor: str,
         input_patch: dict[str, Any] | None = None,
+        input_remove: list[str] | None = None,
         reason: str = "",
     ) -> dict[str, Any]:
-        return self._request(
-            "POST",
-            "/workflow/task/resume-blocked",
-            {"id": task_id, "actor": actor, "input": dict(input_patch or {}), "reason": reason},
-        )
+        """Return a step blocked for good to pending, setting ``input_patch`` keys and dropping
+        ``input_remove`` keys of its input in the same update."""
+        body: dict[str, Any] = {"id": task_id, "actor": actor, "input": dict(input_patch or {}), "reason": reason}
+        if input_remove:
+            body["remove"] = list(input_remove)
+        return self._request("POST", "/workflow/task/resume-blocked", body)
 
     def running_ticket_work(self, *, tenant_id: str = "default") -> dict[str, Any]:
         """``{"tickets": [{key, workflow_id, ...}], "pools": [{workflow_id, join_task_id, queue}]}``."""
