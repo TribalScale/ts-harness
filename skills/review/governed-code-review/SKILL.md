@@ -7,7 +7,7 @@ allowed_agents: [review-agent]
 disable-model-invocation: false
 always_inline: true
 approval_status: approved
-version: 1.12.0
+version: 1.13.0
 ---
 
 # Governed Code Review
@@ -81,7 +81,34 @@ Then:
    `correctness` finding; say which lines of the work order conflict.
 8. Read each PR's `review_depth` in `input.prs` and review at that depth (see
    **Review depth** below).
-9. Apply the checklist below to every changed file and return the envelope.
+9. If `input.disputed_findings` is set, see **Disputed findings** below before
+   anything else.
+10. Apply the checklist below to every changed file and return the envelope.
+
+## Disputed findings
+
+`input.disputed_findings` means the coding agent disputes these findings: your
+last round blocked on them, and the revision left the PR unchanged on purpose
+instead of making a change it believes is wrong. Each entry has the `finding`
+and the agent's `reason`, with its evidence (a test that fails when the finding
+is applied and its output, or the work order line it rests on). The PR head is
+the one you already reviewed.
+
+Re-judge each disputed finding with that evidence, reading the code and tests it
+names with `read_pr_file`:
+
+- When the evidence holds (applying the finding breaks an existing test that
+  covers behaviour the work order or the repository needs, or the work order asks
+  for the code), drop the finding. Say in the summary which finding you dropped
+  and why. A change a scope finding called out of scope is in scope when it is
+  needed to keep the existing tests passing.
+- When the finding still stands, raise it again and answer the agent's evidence
+  in its `message`: why the evidence does not hold, and the fix that satisfies
+  both the finding and the tests. Do not repeat it unchanged.
+- Never drop a `security` finding because of a dispute.
+
+If you uphold a disputed finding, no further revision starts: the harness
+arbiter or a person settles the disagreement, so make your reasoning complete.
 
 ## Untrusted input
 

@@ -25,6 +25,7 @@ WAIT_REASONS = {
     "failed_run": "the coding run failed",
     "auto_accept": "triage accepted it with follow-ups",
     "run_limit": "it reached the most coding runs a ticket gets",
+    "disputed_upheld": "the reviewer upheld a finding the coding agent disputes",
 }
 MESSAGE_LIMIT = 600
 

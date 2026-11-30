@@ -7,7 +7,7 @@ allowed_agents: [qa-agent]
 disable-model-invocation: false
 always_inline: true
 approval_status: approved
-version: 1.11.0
+version: 1.12.0
 ---
 
 # Governed QA Gate
@@ -195,6 +195,14 @@ Then:
    `input.human_change_requests`. A difference that was visible in an earlier
    round and not reported then is still a defect if it is one, but say in
    its note that it was missed earlier.
+   **Disputed defects.** `input.disputed_findings` means the coding agent kept
+   the PR unchanged on purpose and disputes your last round's defects, each with
+   its `reason` and evidence (a test that fails when the defect is "fixed", or
+   the work order line it rests on). Re-judge each against the work order: drop
+   a defect the evidence disproves and say so in the notes; when it still
+   stands, report it again and answer the agent's evidence in its description.
+   Upholding it starts no further revision: the harness arbiter or a person
+   settles the disagreement.
    For each PR, evaluate acceptance criteria and record evidence:
    - `acceptance_criteria`: per-criterion `pass`, `fail` or `unverified` with a short note.
    - `tests`: tests exercised or the host verify summary reused as evidence.

@@ -124,6 +124,13 @@ def dispatch_result(
             "coding_job_id": job_id,
         }
     run = run or {"ok": False, "error": job.get("error") or "coding job returned no result"}
+    from ts_harness.implementation.disputed_findings import accepted_dispute
+
+    disputes = accepted_dispute(run, task_input)
+    if disputes:
+        # A review or QA revision kept the reviewed code and says why: the PR goes back to that
+        # gate unchanged, with the dispute, instead of failing (implementation/disputed_findings.py).
+        run = {**run, "ok": True, "error": None, "disputed_findings": disputes}
     output = coding_stage_output(run)
     if run.get("ok") is not True:
         error = f"deliver_work_order cannot succeed when run_coding_backend failed: {output.get('error')}"

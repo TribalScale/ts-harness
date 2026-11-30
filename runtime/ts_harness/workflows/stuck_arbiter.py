@@ -59,7 +59,9 @@ LABELS = {
     "work_order_unclear": "Needs product decision",
     "handed_off": "Arbiter handed off",
 }
-OVERRIDE_GROUNDS = ("contradicts_work_order", "contradicts_human_request", "already_addressed")
+OVERRIDE_GROUNDS = ("contradicts_work_order", "contradicts_human_request", "already_addressed", "conflicts_with_tests")
+# Allowed only when the coding agent disputed the finding with evidence (disputed_findings).
+DISPUTE_ONLY_GROUNDS = frozenset({"conflicts_with_tests"})
 REVIEW_GATES = frozenset({"finalize_code_review", "code_review"})
 
 PROMPT = """You triage a step of an automated software delivery that stopped and is waiting for a person.
@@ -88,19 +90,30 @@ Work order:
 Earlier decisions on this step:
 {earlier}
 
+The coding agent's dispute (it kept the code on purpose and says why), if any:
+{dispute}
+
 Categories:
 - infrastructure: a cause outside the work (a lost or killed job, a service that was down, a timeout); running it again fixes it
 - harness_issue: a bug in the delivery harness or missing access/configuration (a repository it cannot read, a secret it lacks); running it again will not help and a harness operator must act. Not when a run stopped because the fix needs files outside the ones a review named: that is agent_off_track, revise with guidance naming the files the fix needs (a revision you start may edit any file)
 - agent_off_track: the coding agent did work the ticket does not ask for, weakened a safety check, rewrote tests to pass, or keeps failing the same finding; a revision with precise guidance fixes it
-- reviewer_wrong: a blocking review finding contradicts the work order or a person's request, or the diff already fixes it
+- reviewer_wrong: a blocking review finding contradicts the work order or a person's request, or the diff already fixes it.
+  Also when the coding agent disputes a blocking finding with evidence that applying it makes an existing test fail or
+  conflicts with the work order (a reviewer-vs-tests or reviewer-vs-work-order disagreement): resolve it, never retry it.
+  On a code-review step, override it (grounds "conflicts_with_tests" or "contradicts_work_order", quoting the test or line),
+  unless it touches security; otherwise revise with guidance that keeps the code and adds a short code comment saying
+  why, so the PR goes back to review
 - work_order_unclear: the work order contradicts itself or leaves a decision open that changes the result
 - product_decision: a choice only the product owner can make. Also when the agent found the work already done on the base branch (another ticket delivered it, nothing is left to change): ask whether to close the ticket as already delivered, naming the evidence
+
+A run that ended with no change to the pull request ("revision produced no changes", "no changes to commit", or a
+dispute) ends the same way when it runs again with the same input: never choose "retry" for it.
 
 Reply with JSON only:
 {{"category": one of the categories,
   "action": "retry" | "revise" | "override" | "escalate",
   "guidance": "for revise: the exact instruction for the coding agent, naming files, what to keep, what to undo, and the test that proves it; quote the work order lines it rests on",
-  "override": [{{"finding": "the blocking finding", "grounds": "contradicts_work_order" | "contradicts_human_request" | "already_addressed", "evidence": "the work order line, the request, or the file and lines in the diff that show it"}}],
+  "override": [{{"finding": "the blocking finding", "grounds": "contradicts_work_order" | "contradicts_human_request" | "already_addressed" | "conflicts_with_tests", "evidence": "the work order line, the request, or the file and lines in the diff that show it"}}],
   "question": "for work_order_unclear or product_decision: one specific question for the ticket owner",
   "security": true if any blocking finding touches authentication, authorization, permissions, secrets, tokens or data exposure,
   "confidence": 0.0 to 1.0,
@@ -220,7 +233,17 @@ def evidence(summary: dict[str, Any], task: dict[str, Any], tasks: list[dict[str
         "rounds": _gate_rounds(tasks),
         "work_order_text": rg.work_order_text(tasks)[:6000] or "(not available)",
         "earlier": _earlier(tasks, str(summary.get("step_name") or "")),
+        "dispute": _dispute(tasks),
     }
+
+
+def _dispute(tasks: list[dict[str, Any]]) -> str:
+    from ts_harness.implementation.disputed_findings import evidence_text
+
+    try:
+        return evidence_text(tasks) or "(none)"
+    except Exception:  # noqa: BLE001 - the dispute is extra evidence
+        return "(none)"
 
 
 def judge(facts: dict[str, str], model_call: Callable[[str], str]) -> dict[str, Any] | None:
@@ -249,6 +272,7 @@ def decide(
     task: dict[str, Any],
     taken: int,
     autonomy: str,
+    reruns: int | None = None,
 ) -> dict[str, Any]:
     """``{"do": "retry" | "revise" | "accept" | None, "label", "recommendation", "reason"}``."""
     decisions = list(summary.get("decisions") or [])
@@ -279,6 +303,12 @@ def decide(
         confidence = 0.0
     if confidence < MIN_CONFIDENCE:
         return hand_off(f"not confident enough to act ({confidence:.0%})")
+    same_again = repeats_outcome(summary)
+    if same_again and action == "retry":
+        return hand_off(f"a retry repeats a run that ends the same way ({same_again})")
+    reruns = no_change_reruns([task]) if reruns is None else reruns
+    if same_again and starts_coding_run(action, str(summary.get("step_name") or "")) and reruns:
+        return hand_off(f"it already ran once more after ending with no change ({same_again}); a person decides")
     if action == "retry" and "retry" in decisions:
         return {"do": "retry", "guidance": "", "why": reason}
     if action == "revise" and "revise" in decisions:
@@ -295,6 +325,31 @@ def decide(
 
 
 CODING_STEPS = frozenset({"deliver_work_order", "implement", "implement_delivery"})
+
+
+def repeats_outcome(summary: dict[str, Any]) -> str:
+    """Why running the step again with the same input ends the same way, or "".
+
+    A coding run that left the PR unchanged (or kept it and disputed the findings), and a gate
+    that upheld a disputed finding: a retry is not useful, and at most one automatic re-run
+    (with guidance) is.
+    """
+    from ts_harness.implementation.disputed_findings import UPHELD, no_change_outcome
+
+    if str(summary.get("reason") or "") == UPHELD:
+        return "the reviewer upheld a disputed finding"
+    return no_change_outcome(summary.get("error"))
+
+
+def no_change_reruns(tasks: list[dict[str, Any]], step_name: str = "") -> int:
+    """The arbiter's earlier actions on the step taken after a run that ended the same way."""
+    return sum(
+        1
+        for t in tasks
+        if not step_name or str(t.get("step_name") or "") == step_name
+        for a in record(t).get("actions") or []
+        if isinstance(a, dict) and a.get("no_change")
+    )
 
 
 def starts_coding_run(action: str, step: str) -> bool:
@@ -319,6 +374,8 @@ def override_problem(verdict: dict[str, Any], *, summary: dict[str, Any], task: 
     for item in grounds:
         if item.get("grounds") not in OVERRIDE_GROUNDS or not str(item.get("evidence") or "").strip():
             return "an override needs grounds (contradicts the work order or a request, or already fixed) and evidence"
+        if item.get("grounds") in DISPUTE_ONLY_GROUNDS and not repeats_outcome(summary):
+            return "a finding is overridden for conflicting with the tests only when the coding agent disputed it"
     return ""
 
 
@@ -399,6 +456,7 @@ def arbitrate_one(
         task=stored,
         taken=actions_taken(tasks, step),
         autonomy=triage.project_autonomy(memory, workflow),
+        reruns=no_change_reruns(tasks, step),
     )
     previous = record(stored)
     rec = {
@@ -416,6 +474,8 @@ def arbitrate_one(
         logger.info("arbiter handed off workflow=%s step=%s label=%s", workflow_id, step, plan["label"])
         return {"task_id": task_id, "handed_off": plan["label"], "why": plan["why"]}
     done = {"action": "override" if plan["do"] == "accept" else plan["do"], "at": _now(), "reason": rec["reason"][:400]}
+    if repeats_outcome(summary):
+        done["no_change"] = True  # at most one automatic re-run after such a stop (decide)
     rec["actions"].append(done)
     rec["acted"] = done["action"]
     _save(engine.client, stored, rec)
