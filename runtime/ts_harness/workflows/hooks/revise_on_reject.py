@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ts_harness.implementation.disputed_findings import UPHELD
 from ts_harness.workflows.decisions import decision_request_fields
 from ts_harness.workflows.expressions import resolve_input_map, resolve_value
 from ts_harness.workflows.hooks._helpers import create_tasks_bulk, load_workflow_payload
@@ -144,6 +145,15 @@ def _guided_plan(tasks: list[dict[str, Any]], gate_step: str, implement_step: st
         import logging
 
         logging.getLogger(__name__).exception("guided revision planning failed")
+        return None
+
+
+def _upheld_dispute(tasks: list[dict[str, Any]], gate_step: str, implement_step: str) -> dict[str, Any] | None:
+    from ts_harness.implementation import disputed_findings
+
+    try:
+        return disputed_findings.upheld(tasks, gate_step, implement_step)
+    except Exception:  # noqa: BLE001 - an unreadable dispute leaves the ordinary loop
         return None
 
 
@@ -406,6 +416,19 @@ def handle(ctx: HookContext) -> dict[str, Any]:
         # The unbudgeted count includes the graph's own first run of the step;
         # a human grant restarts the count at the granted revision.
         limit = max_revisions if budget or grant or granted_at is not None else 1 + max_revisions
+        dispute = None if grant else _upheld_dispute(tasks, str(gate.get("step_name") or ""), revise_step)
+        if dispute:
+            # The last revision kept the code and disputed this gate's findings, and the gate, given
+            # the agent's evidence, blocks again: another revision repeats the disagreement. The
+            # stuck-step arbiter (or a person) rules on it instead.
+            return {
+                "status": "revision_limit",
+                "reason": UPHELD,
+                "workflow_id": ctx.workflow_id,
+                "existing_revisions": len(existing),
+                "max_revisions": max_revisions,
+                "dispute": dispute,
+            }
         runs = coding_runs(tasks, revise_step)
         cap = max_coding_runs()
         if not grant and cap and runs >= cap:

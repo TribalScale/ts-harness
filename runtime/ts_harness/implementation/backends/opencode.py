@@ -76,7 +76,7 @@ from ts_harness.integrations.github_client import (
     parse_github_pr_url,
     repo_token,
 )
-from ts_harness.implementation import progress
+from ts_harness.implementation import disputed_findings, progress
 from ts_harness.observability.logging import log_event
 
 _OPENCODE_PROGRESS_INTERVAL_SECONDS = 30.0
@@ -788,6 +788,8 @@ def build_implement_prompt(
             f"{'' if review else pr_line}"
             f"QA feedback:\n{feedback}\n"
         )
+    if review or feedback:
+        qa_section += disputed_findings.dispute_rule()
     requests = [str(item).strip() for item in human_change_requests or [] if str(item).strip()]
     if requests:
         qa_section += (
@@ -1349,6 +1351,31 @@ class OpenCodeBackend:
             error=f"{BLOCKED}: {reason}",
         )
 
+    def _disputed_no_change(
+        self, repo_dir: Path, request: CodingRequest, branch: str, log: str, log_path: Path, review_head: str
+    ) -> CodingResult | None:
+        """A revision that kept the reviewed code and explains why (disputed_findings), or None."""
+        if not request.pr_url:
+            return None
+        disputes = disputed_findings.collect(repo_dir, log)
+        if not disputes:
+            return None
+        log_event("coding_revision_disputed", work_order_id=request.work_order_id, disputes=len(disputes))
+        return CodingResult(
+            ok=False,
+            branch=branch,
+            summary=f"OpenCode kept the reviewed code and disputes {len(disputes)} finding(s)",
+            log_tail=log,
+            log_path=str(log_path),
+            pr_url=request.pr_url,
+            head_sha=review_head or None,
+            disputed_findings=disputes,
+            error=(
+                f"{disputed_findings.REVISION_DISPUTED}: the revision left the branch identical to the reviewed head "
+                "and the agent disputes the findings:\n" + disputed_findings.dispute_text(disputes)
+            )[:3000],
+        )
+
     def _out_of_time(self, request: CodingRequest) -> bool:
         """The run is past its budget (the job limit less a margin): start nothing new."""
         budget = int(getattr(request, "run_budget_seconds", 0) or 0)
@@ -1774,6 +1801,7 @@ class OpenCodeBackend:
                 self.runner(["git", "reset", "--hard", "HEAD"], cwd=str(repo_dir), capture_output=True, text=True, errors="replace", check=False)
                 self.runner(["git", "clean", "-fd"], cwd=str(repo_dir), capture_output=True, text=True, errors="replace", check=False)
                 log_event("coding_workspace_reused", work_order_id=request.work_order_id)
+            disputed_findings.clear_dispute_file(repo_dir)
             create_work_branch(
                 repo_dir,
                 branch=branch,
@@ -1983,6 +2011,9 @@ class OpenCodeBackend:
                 runner=self.runner,
             )
             if not committed and not changed:
+                disputed = self._disputed_no_change(repo_dir, request, branch, log, log_path, review_head)
+                if disputed is not None:
+                    return disputed
                 return CodingResult(
                     ok=False,
                     branch=branch,
@@ -2016,7 +2047,13 @@ class OpenCodeBackend:
             progress.detail("checking the changes")
             out_of_scope = self._out_of_scope_files(repo_dir, request, baseline=baseline)
             if (review_head or baseline) and not self._names_since(repo_dir, review_head or baseline):
-                # Sending an unchanged PR back to review only repeats the same findings.
+                # Sending an unchanged PR back to review only repeats the same findings, unless the
+                # agent kept the code on purpose and says why: the gate then re-judges its dispute.
+                disputed = self._disputed_no_change(repo_dir, request, branch, log, log_path, review_head)
+                if disputed is not None:
+                    disputed.pre_push_review = summary_record_or_empty(review_rounds, request.review_model, request.review_variant)
+                    disputed.timings = timings
+                    return disputed
                 return CodingResult(
                     ok=False,
                     branch=branch,

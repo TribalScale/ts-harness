@@ -91,6 +91,9 @@ def carried_output(
         return None
     if task_input.get("human_change_requests"):
         return None
+    if task_input.get("disputed_findings"):
+        # The coding agent disputes this gate's findings on the same diff: the gate re-judges them.
+        return None
     by_id = _by_id(tasks)
     current = _upstream_precheck(task, by_id)
     fingerprint = _fingerprint(current)

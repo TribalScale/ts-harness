@@ -112,6 +112,8 @@ class CodingResult:
     timings: dict[str, float] = field(default_factory=dict)
     # Files a revision changed beyond the ones the blocking findings named (kept, for the reviewer).
     out_of_scope_files: list[str] = field(default_factory=list)
+    # A revision that kept the reviewed code on purpose: [{finding, reason}] (disputed_findings).
+    disputed_findings: list[dict[str, Any]] = field(default_factory=list)
 
 
 def security_markdown(security: dict[str, Any]) -> str:

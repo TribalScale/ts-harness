@@ -1413,6 +1413,7 @@ class WorkflowRunner:
                 task_input.update(qa_review_evidence(task, list(record.get("tasks") or [])))
             except Exception as exc:
                 log_event("qa_evidence_error", task_id=task.get("id"), error=str(exc))
+        self._add_dispute_input(task, task_input)
         if self._carry_forward(task, stage, task_input, dispatch_started):
             return
         if task.get("step_name") == "qa_gate":
@@ -1519,6 +1520,24 @@ class WorkflowRunner:
         if updated is not task_input:
             log_event("work_order_amendments_applied", task_id=task.get("id"), step=task.get("step_name"))
         return updated
+
+    def _add_dispute_input(self, task: dict[str, Any], task_input: dict[str, Any]) -> None:
+        """A code review or QA step after a revision that kept the code and disputes its findings
+        gets the dispute (``disputed_findings``) to re-judge, and never reuses its old verdict."""
+        if str(task.get("step_name") or "") not in {"code_review", "qa_gate"}:
+            return
+        from ts_harness.implementation.disputed_findings import gate_input
+
+        try:
+            record = self.memory.get_workflow_record(str(task.get("workflow_id") or ""))
+            added = gate_input(task, list(record.get("tasks") or []))
+        except Exception as exc:  # noqa: BLE001 - the gate still runs, without the dispute
+            log_event("dispute_input_error", task_id=task.get("id"), error=str(exc)[:300])
+            return
+        if added:
+            task_input.update(added)
+            log_event("dispute_input", workflow_id=task.get("workflow_id"), task_id=task.get("id"),
+                      step_name=task.get("step_name"), disputes=len(added.get("disputed_findings") or []))
 
     def _add_design_input(self, task: dict[str, Any], task_input: dict[str, Any]) -> None:
         """Design references (Figma frames, attached images) for PRD, planning, coding and QA steps."""

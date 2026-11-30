@@ -795,6 +795,22 @@ class WorkflowEngine:
                             "Another automatic round is unlikely to fix it, so it stopped for a decision. "
                             "The latest feedback is in the Inbox; revise with guidance, amend the work order, accept or stop."
                         )
+                    elif reason == "disputed_upheld":
+                        from ts_harness.implementation.disputed_findings import dispute_text
+
+                        disputed = dispute_text((revise_result.get("dispute") or {}).get("disputed_findings"))
+                        ctx.extras["error"] = (
+                            f"{error or failed}\nThe coding agent kept the code and disputed these findings, and "
+                            f"{'QA' if task.get('step_name') == 'qa_gate' else 'code review'} upheld them on the same "
+                            f"head; no further revision starts, the arbiter or a person decides.\n{disputed}"
+                        )[:4000]
+                        ctx.extras["channel_text"] = (
+                            f"{label}: {cause}, and the coding agent disputes the findings with evidence:\n{disputed[:1500]}\n"
+                            "The reviewer upheld them, so it waits for a decision instead of another revision. "
+                            + human_decisions._decision_options(
+                                label, decisions, revise_hint="with guidance that settles the disagreement"
+                            )
+                        )
                     elif reason == "conflicting_feedback":
                         ctx.extras["error"] = (
                             "Code review and QA keep asking for opposite changes; a human must decide."
@@ -869,6 +885,17 @@ class WorkflowEngine:
         if isinstance(task["input"], dict):
             task["input"][human_decisions.HUMAN_DECISION_KEY] = {"reason": "failed_run"}
         label = human_decisions.work_order_label(tasks, ctx.workflow)
+        from ts_harness.implementation.disputed_findings import no_change_outcome
+
+        if no_change_outcome(reason):
+            # Deterministic: the same input ends the same way, so a plain retry is not offered first.
+            ctx.extras["channel_text"] = (
+                f"{label}: the revision ended with no change to the pull request: {reason[:600]}\n"
+                "Running it again with the same input ends the same way. "
+                f"Reply `/revise {label} <guidance>` with what to change (or amend the work order), "
+                f"or `/stop {label}` to stop the work order. You can also decide from the admin Inbox."
+            )
+            return
         ctx.extras["channel_text"] = (
             f"{label}: the coding run failed: {reason[:600]}\n"
             f"Reply `/revise {label} <guidance>` to run it again, or `/stop {label}` to stop the work order. "

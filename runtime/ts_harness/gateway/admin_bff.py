@@ -293,6 +293,7 @@ _STUCK_REASONS = {
     "conflicting_feedback": "Code review and QA disagree",
     "ticket_not_ready": "Needs product decision",
     "run_limit": "Too many coding runs",
+    "disputed_upheld": "Reviewer and coding agent disagree",
 }
 
 

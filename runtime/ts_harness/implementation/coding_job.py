@@ -549,6 +549,7 @@ def run_coding_request(spec: dict[str, Any], *, record_refs: bool = True) -> dic
         "step_timings": _step_timings(),
         "opencode_timeline": _opencode_timeline(request.workspace_dir, started_ms),
         "out_of_scope_files": list(getattr(result, "out_of_scope_files", None) or []),
+        "disputed_findings": list(getattr(result, "disputed_findings", None) or []),
         "mode": spec.get("mode") or "implement",
         "work_order_id": spec.get("work_order_id") or "",
         "repo_url": spec["repo_url"],
@@ -643,6 +644,8 @@ def coding_stage_output(result: dict[str, Any]) -> dict[str, Any]:
             output[key] = result[key]
     if result.get("out_of_scope_files"):
         output["out_of_scope_files"] = list(result["out_of_scope_files"])
+    if result.get("disputed_findings"):
+        output["disputed_findings"] = list(result["disputed_findings"])
     if result.get("mode") == "refresh":
         output["refresh_method"] = result.get("refresh_method")
         output["resolved_files"] = list(result.get("resolved_files") or [])

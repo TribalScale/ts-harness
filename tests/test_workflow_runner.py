@@ -2766,6 +2766,38 @@ class DesignInputHookTests(unittest.TestCase):
             self.assertEqual(qa, {})
 
 
+class DisputeInputTests(unittest.TestCase):
+    """Code review after a revision that kept the code and disputed its findings re-judges them."""
+
+    DISPUTE = [{"finding": "fixture out of scope", "reason": "restoring it fails the weekend scenario"}]
+
+    def _runner(self, tasks):
+        runner_module = load_runner()
+        runner = runner_module.WorkflowRunner.__new__(runner_module.WorkflowRunner)
+        runner.memory = MagicMock()
+        runner.memory.get_workflow_record.return_value = {"tasks": tasks}
+        return runner
+
+    def test_the_review_gets_the_dispute_and_other_steps_do_not(self):
+        runner = self._runner([
+            {"id": "d1", "step_name": "deliver_work_order", "status": "succeeded", "created_at": "1",
+             "input": {"_revision_source": "finalize_code_review"}, "output": {"disputed_findings": self.DISPUTE}},
+        ])
+        review: dict = {}
+        runner._add_dispute_input({"id": "cr", "workflow_id": "wf", "step_name": "code_review", "created_at": "2"}, review)
+        self.assertEqual(review["disputed_findings"], self.DISPUTE)
+        other: dict = {}
+        runner._add_dispute_input({"id": "x", "workflow_id": "wf", "step_name": "review_precheck", "created_at": "2"}, other)
+        self.assertEqual(other, {})
+
+    def test_a_failure_leaves_the_input_alone(self):
+        runner = self._runner([])
+        runner.memory.get_workflow_record.side_effect = RuntimeError("memory api down")
+        task_input = {"x": 1}
+        runner._add_dispute_input({"id": "cr", "workflow_id": "wf", "step_name": "code_review"}, task_input)
+        self.assertEqual(task_input, {"x": 1})
+
+
 class PausingMemoryClient(CodingJobMemoryClient):
     """A coding-job memory API with a pause document and the chains it is checked against."""
 
