@@ -1,7 +1,7 @@
 """Compute cost of a coding worker: run time x (vCPU x price per vCPU-hour + GB x price per GB-hour).
 
 An estimate at list prices, recorded when a coding job ends (``coding_jobs.compute_cost_usd``
-and ``coding_jobs.compute``, migration 059). Prices come from ``budget_settings``, which the
+and ``coding_jobs.compute``, migration 060). Prices come from ``budget_settings``, which the
 runtime fills from its ``compute_pricing`` block (and ``TS_HARNESS_PRICE_*`` overrides).
 
 * Size: what the worker reported (``result.worker``: CPUs and memory from its cgroup), else the

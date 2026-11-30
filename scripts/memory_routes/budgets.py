@@ -2,7 +2,7 @@
 
 The effective budget and the spend come from the SQL functions in migration
 041 (``team_monthly_budget``, ``team_month_spend``) so the claim function, the
-LLM proxy and these routes agree on the numbers. Since migration 059 spend also
+LLM proxy and these routes agree on the numbers. Since migration 060 spend also
 counts coding workers' compute cost unless ``compute_in_budgets`` is off; the
 listings carry the model and compute parts separately.
 """

@@ -1,4 +1,4 @@
--- 059_compute_cost.sql
+-- 060_compute_cost.sql
 -- Compute cost of coding workers next to model cost. When a coding job ends the memory
 -- API records its estimated worker cost (run time x size x price) on the job:
 -- compute_cost_usd, the numbers behind it in compute, and the team and program it

@@ -93,7 +93,7 @@ of queued jobs it skipped for a program budget.
 
 ## Compute cost
 
-Spend also counts what the coding workers cost to run (migration 059), next to
+Spend also counts what the coding workers cost to run (migration 060), next to
 the model cost. When a coding job ends (finished, failed, lost or cancelled)
 the memory API records on the job:
 

@@ -98,7 +98,7 @@ def _cost(job: dict[str, Any]) -> float | None:
 
 
 def _compute(job: dict[str, Any]) -> tuple[float | None, dict[str, Any] | None]:
-    """The worker's compute cost and the numbers behind it, recorded when the job ended (migration 059)."""
+    """The worker's compute cost and the numbers behind it, recorded when the job ended (migration 060)."""
     raw = job.get("compute") if isinstance(job.get("compute"), dict) else None
     cost = job.get("compute_cost_usd")
     if cost is None and raw:
