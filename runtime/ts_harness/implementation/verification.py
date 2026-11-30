@@ -91,6 +91,8 @@ class VerifyResult:
     recheck: dict[str, Any] = field(default_factory=dict)
     # Workers the test runs were told to use (None: not told, TS_HARNESS_TEST_WORKERS=off).
     test_workers: int | None = None
+    # How the repo's dependencies install, as a person types it (the Inbox's "Take over locally").
+    install_commands: list[str] = field(default_factory=list)
 
 
 _EVIDENCE_TAIL = 700
@@ -115,6 +117,8 @@ def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
         extra["targeted"] = dict(verify.recheck)
     if verify.test_workers:
         extra["test_workers"] = verify.test_workers
+    if verify.install_commands:
+        extra["install_commands"] = list(verify.install_commands)
     return {
         **extra,
         "result": "passed" if verify.ok else "failed",
@@ -896,7 +900,18 @@ def verify_implementation(
         test_failures=test_failures,
         recheck=_plan_record(targeted),
         test_workers=workers,
+        install_commands=_install_commands(repo_dir),
     )
+
+
+def _install_commands(repo_dir: Path) -> list[str]:
+    """The repo's install commands as detected from its manifests (never fails verification)."""
+    try:
+        from ts_harness.implementation.test_env import install_command_labels
+
+        return install_command_labels(Path(repo_dir))
+    except Exception:  # noqa: BLE001 - a convenience for people taking over
+        return []
 
 
 def _plan_record(targeted: Any) -> dict[str, Any]:

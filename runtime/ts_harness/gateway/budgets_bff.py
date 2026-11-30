@@ -87,6 +87,9 @@ def raise_budget_admin(memory: Any, auth: AuthContext, config: Any, team_id: str
 PROGRAM_FIELDS = (
     "budget_usd", "source", "spent_usd", "spent_month_usd", "percent", "status", "action",
     "currency", "warn_at_percent", "held_jobs", "set_by", "set_at",
+    # spent_usd's parts: model tokens and coding workers' compute; compute_in_budgets says whether
+    # compute counts toward the budget (compute_pricing.include_in_budgets).
+    "model_spent_usd", "compute_spent_usd", "compute_in_budgets",
 )
 
 

@@ -2,7 +2,7 @@
 
 The Live page and the program board open this for one ticket or work order. Each coding run
 shows its model, trigger, phases (setup, coding, tests, pre-push review, push), the pre-push
-review's result and its cost; each gate shows its verdict and findings; each wait for a person
+review's result and its cost (model tokens and the worker's compute, an estimate); each gate shows its verdict and findings; each wait for a person
 shows how long it lasted and who decided. A running coding job also gets a live breakdown of
 its current phase, from the worker's heartbeat.
 """
@@ -97,6 +97,28 @@ def _cost(job: dict[str, Any]) -> float | None:
     return round(sum(costs), 2) if costs else None
 
 
+def _compute(job: dict[str, Any]) -> tuple[float | None, dict[str, Any] | None]:
+    """The worker's compute cost and the numbers behind it, recorded when the job ended (migration 060)."""
+    raw = job.get("compute") if isinstance(job.get("compute"), dict) else None
+    cost = job.get("compute_cost_usd")
+    if cost is None and raw:
+        cost = raw.get("cost_usd")
+    if cost is None:
+        return None, None
+    detail = None
+    if raw:
+        detail = {key: raw.get(key) for key in (
+            "cpus", "memory_mb", "seconds", "billed_seconds", "size_source", "launcher", "pricing",
+            "price_vcpu_hour", "price_gb_hour", "note",
+        ) if raw.get(key) is not None}
+    return round(float(cost), 4), detail
+
+
+def _total(*values: float | None) -> float | None:
+    present = [float(v) for v in values if v is not None]
+    return round(sum(present), 2) if present else None
+
+
 TRIGGERS = ("code_review", "qa", "ci", "guided", "triage", "human", "rerun", "other")
 
 
@@ -161,6 +183,8 @@ def _coding_events(task: dict[str, Any], revision: int, jobs: list[dict[str, Any
         created, started, finished = _parse(job.get("created_at")), _parse(job.get("started_at")), _parse(job.get("finished_at"))
         result = job.get("result") if isinstance(job.get("result"), dict) else {}
         status = str(job.get("status") or "")
+        model_cost = _cost(job)
+        compute_cost, compute_detail = _compute(job)
         event: dict[str, Any] = {
             **ids,
             "job_id": str(job.get("id") or ""),
@@ -172,7 +196,12 @@ def _coding_events(task: dict[str, Any], revision: int, jobs: list[dict[str, Any
             "model": model_label(_job_model(job)),
             "seconds": _seconds(started, finished),
             "queued_seconds": _seconds(created, started) or 0,
-            "cost_usd": _cost(job),
+            # cost_usd stays the model cost (delivery metrics read it); total = model + compute.
+            "cost_usd": model_cost,
+            "model_cost_usd": model_cost,
+            "compute_cost_usd": compute_cost,
+            "total_cost_usd": _total(model_cost, compute_cost),
+            "compute": compute_detail,
             "phases": result.get("timings") if isinstance(result.get("timings"), dict) else None,
             "steps": result.get("step_timings") if isinstance(result.get("step_timings"), dict) else None,
             "review": result.get("pre_push_review") if isinstance(result.get("pre_push_review"), dict) else None,
@@ -484,5 +513,21 @@ def ticket_story(memory: Any, workflow: dict[str, Any], *, now: datetime | None 
              "seconds": seconds, "share": round(seconds / total, 3)}
             for key, seconds in sorted(totals.items(), key=lambda kv: -kv[1]) if seconds
         ],
-        "cost_usd": round(sum(e.get("cost_usd") or 0 for e in events), 2),
+        **story_costs(events),
+    }
+
+
+def story_costs(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """The ticket's model, compute and total cost, and the worker minutes behind the compute."""
+    runs = [e for e in events if e.get("kind") == "coding"]
+    model = round(sum(float(e.get("model_cost_usd") or e.get("cost_usd") or 0) for e in runs), 2)
+    compute = round(sum(float(e.get("compute_cost_usd") or 0) for e in runs), 4)
+    seconds = sum(int((e.get("compute") or {}).get("seconds") or 0) for e in runs)
+    return {
+        "cost_usd": model,  # the model cost, as before
+        "model_cost_usd": model,
+        "compute_cost_usd": round(compute, 2),
+        "total_cost_usd": round(model + compute, 2),
+        "compute_minutes": round(seconds / 60, 1),
+        "compute_runs": sum(1 for e in runs if e.get("compute_cost_usd") is not None),
     }
