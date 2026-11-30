@@ -888,6 +888,17 @@ def check_alerts() -> dict[str, Any]:
         return {"status": "error", "error": str(exc)}
 
 
+def harness_self_checks() -> dict[str, Any]:
+    """Check the harness's own invariants (cron runs once, one scheduler, workers match jobs, ...)."""
+    from ts_harness.self_checks import harness_self_checks as run_checks
+
+    try:
+        return run_checks()
+    except Exception as exc:  # noqa: BLE001 - never crashes the scheduler; tried again next run
+        logger.warning("harness self-checks failed: %s", exc)
+        return {"status": "error", "error": str(exc)[:300]}
+
+
 def github_rate_limits() -> dict[str, Any]:
     """Record each GitHub App installation's remaining REST quota for the dashboard and alarm."""
     from ts_harness.observability.scale_metrics import refresh_github_rate_limits
@@ -993,6 +1004,7 @@ SYSTEM_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "sweep_coding_jobs": sweep_coding_jobs,
     "budget_alerts": budget_alerts,
     "check_alerts": check_alerts,
+    "harness_self_checks": harness_self_checks,
     "github_rate_limits": github_rate_limits,
     "sweep_channel_dedup": sweep_channel_dedup,
     "apply_data_retention": apply_data_retention,

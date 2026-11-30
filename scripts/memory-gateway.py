@@ -33,6 +33,7 @@ from memory_routes.leases import acquire_service_lease  # noqa: E402
 from memory_routes import task_claims as task_claim_routes  # noqa: E402
 from memory_routes import scim as scim_routes  # noqa: E402
 from memory_routes import scale_metrics as scale_metric_routes  # noqa: E402
+from memory_routes import self_checks as self_check_routes  # noqa: E402
 from memory_routes import shared_state as shared_state_routes  # noqa: E402
 from memory_routes import skill_index as skill_index_routes  # noqa: E402
 from memory_routes.directory import (  # noqa: E402
@@ -5922,6 +5923,8 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     self._send_json(200, running_ticket_work(conn, body))
                 elif self.path == "/workflow/repeated-step-runs":
                     self._send_json(200, list_repeated_step_runs(conn, body))
+                elif self.path == "/ops/self-check-facts":
+                    self._send_json(200, self_check_routes.self_check_facts(conn, body))
                 elif self.path == "/workflow/runtime":
                     self._send_json(200, record_runtime_task(conn, body))
                 elif self.path == "/workflow/stale":
