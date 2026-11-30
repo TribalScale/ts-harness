@@ -457,6 +457,13 @@ class MemoryClient:
             body["steps"] = list(steps)
         return list((self._request("POST", "/workflow/repeated-step-runs", body) or {}).get("workflows") or [])
 
+    def self_check_facts(
+        self, *, tenant_id: str = "default", window_seconds: int = 1800, stranded_seconds: int = 7200
+    ) -> dict[str, Any]:
+        """Read-only facts for the harness self-checks: recent system cron runs and steps worth a look."""
+        body = {"tenant_id": tenant_id, "window_seconds": int(window_seconds), "stranded_seconds": int(stranded_seconds)}
+        return self._request("POST", "/ops/self-check-facts", body) or {}
+
     def hold_paused_task(self, task_id: str, *, hold: dict[str, Any], actor: str = "workflow-runner") -> dict[str, Any]:
         """Park a task until its pause ends (ts_harness.workflows.pause)."""
         return self._request("POST", "/workflow/task/hold-paused", {"id": task_id, "hold": hold, "actor": actor})
