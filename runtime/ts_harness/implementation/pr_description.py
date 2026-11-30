@@ -167,12 +167,23 @@ def pr_body(
                 "",
             ]
     if beyond:
+        reasons: dict[str, str] = {}
+        if repo_dir is not None:
+            from ts_harness.implementation.verification import extra_file_reasons
+
+            reasons = extra_file_reasons(Path(repo_dir))
+        revision = bool([f for f in (getattr(request, "revision_files", None) or []) if str(f).strip()])
         parts += [
-            "## Beyond the work order's files",
+            "## Beyond the files the review named" if revision else "## Beyond the work order's files",
             "",
-            "These changed files are not in the work order's Files list. The code review gate judges whether they belong.",
+            (
+                "The review's findings named other files; these were also changed to fix them, with the agent's "
+                "reason where it gave one. The code review gate judges whether they belong."
+                if revision
+                else "These changed files are not in the work order's Files list. The code review gate judges whether they belong."
+            ),
             "",
-            *[f"- `{name}`" for name in beyond[:MAX_FILES]],
+            *[f"- `{name}`" + (f": {reasons[name]}" if reasons.get(name) else "") for name in beyond[:MAX_FILES]],
             "",
         ]
     if files:

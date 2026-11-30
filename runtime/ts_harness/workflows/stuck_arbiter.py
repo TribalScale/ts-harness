@@ -90,7 +90,7 @@ Earlier decisions on this step:
 
 Categories:
 - infrastructure: a cause outside the work (a lost or killed job, a service that was down, a timeout); running it again fixes it
-- harness_issue: a bug in the delivery harness or missing access/configuration (a repository it cannot read, a secret it lacks); running it again will not help and a harness operator must act
+- harness_issue: a bug in the delivery harness or missing access/configuration (a repository it cannot read, a secret it lacks); running it again will not help and a harness operator must act. Not when a run stopped because the fix needs files outside the ones a review named: that is agent_off_track, revise with guidance naming the files the fix needs (a revision you start may edit any file)
 - agent_off_track: the coding agent did work the ticket does not ask for, weakened a safety check, rewrote tests to pass, or keeps failing the same finding; a revision with precise guidance fixes it
 - reviewer_wrong: a blocking review finding contradicts the work order or a person's request, or the diff already fixes it
 - work_order_unclear: the work order contradicts itself or leaves a decision open that changes the result

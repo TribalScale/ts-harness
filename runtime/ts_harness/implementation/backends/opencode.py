@@ -63,6 +63,7 @@ from ts_harness.implementation.test_env import (
 from ts_harness.implementation.screenshots import publish_screenshots
 from ts_harness.implementation.recheck import changed_by_fix, file_digests, plan_recheck
 from ts_harness.implementation.verification import (
+    EXTRA_FILES_FILE,
     build_verification_fix_prompt,
     screenshots_dir,
     verification_evidence,
@@ -765,12 +766,19 @@ def build_implement_prompt(
         )
     cited = [path for path in (revision_files or []) if str(path).strip()]
     if cited:
+        # A starting point, not a fence: a finding often points at where a problem shows, not where
+        # the fix belongs (a rate in the engine, a lock in the repository, a schema change), and "edit
+        # only these files" made the agent stop with the findings unfixed.
         hard_rules += (
-            "You may edit only these files: "
+            "The review's findings name these files: "
             + ", ".join(cited)
-            + ", plus tests, test fixtures and BDD feature files or step definitions. "
-            "Revert every other change. You may also update an existing lockfile of a manifest in that list. "
-            "Do not add a new dependency file.\n"
+            + ". Start there, with their tests, test fixtures and BDD feature files or step definitions. "
+            "When a finding cannot be fixed properly in them (its cause is in another file, or it needs a schema "
+            "change and migration), also change the other files that fix needs, and only what the findings require: "
+            "no unrelated refactors, renames or new features. Do not stop or report blocked because a fix needs a "
+            f"file outside this list. For each file you change outside it, write a one-line reason to {EXTRA_FILES_FILE} "
+            '(a JSON list of {"path": ..., "reason": ...}; it is not committed); the pull request shows it to the '
+            "reviewer. You may update an existing lockfile when you change its manifest. Do not add a new dependency file.\n"
         )
     pr_line = (
         f"Update the existing pull request {pr_url}.\n"
