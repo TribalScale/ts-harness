@@ -31,8 +31,8 @@ STATE_NAMESPACE = "ops-alerts"
 STATE_KEY = "state"
 CODING_STEPS = ("deliver_work_order", "implement")
 
-# Kept in this process too, so de-duplication still works while the memory API is down.
-_local_state: dict[str, Any] = {}
+# Kept in this process too (per state key), so de-duplication still works while the memory API is down.
+_local_state: dict[str, dict[str, Any]] = {}
 
 
 @dataclass(frozen=True)
@@ -347,16 +347,17 @@ def plan_posts(
     return {"active": active, "checked_at": now.isoformat()}, lines
 
 
-def _load_and_plan(memory: Any, change: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+def _load_and_plan(
+    memory: Any, change: Callable[[dict[str, Any]], dict[str, Any]], *, state_key: str = STATE_KEY
+) -> None:
     """Apply ``change`` to the shared state (compare-and-swap), or to the local copy when it is unreachable."""
-    global _local_state
     try:
         from ts_harness.storage.kv import kv_update
 
-        _local_state = kv_update(STATE_NAMESPACE, STATE_KEY, change, default={}, client=memory)
+        _local_state[state_key] = kv_update(STATE_NAMESPACE, state_key, change, default={}, client=memory)
     except Exception as exc:  # noqa: BLE001
         logger.warning("ops alert state unavailable, using this process's copy: %s", exc)
-        _local_state = change(dict(_local_state))
+        _local_state[state_key] = change(dict(_local_state.get(state_key) or {}))
 
 
 # ---------------------------------------------------------------------------
@@ -402,6 +403,52 @@ def post_ops_text(text: str, target: dict[str, str], *, notifier: Any = None) ->
     return {"ok": False, "error": "no_target"}
 
 
+def post_alerts(
+    memory: Any,
+    alerts: list[Alert],
+    failed: set[str],
+    now: datetime,
+    settings: AlertSettings,
+    target: dict[str, str],
+    *,
+    notifier: Any = None,
+    state_key: str = STATE_KEY,
+    title: str = "TS Harness alerts",
+) -> tuple[list[str], int]:
+    """De-duplicate ``alerts`` against the state under ``state_key`` and post one message: (lines, posted).
+
+    New alerts, repeats past ``repeat_hours`` and resolutions go out together. When the post
+    fails, this round's posts are forgotten so the next run tries again.
+    """
+    planned: dict[str, list[str]] = {"lines": []}
+
+    def change(state: dict[str, Any]) -> dict[str, Any]:
+        updated, planned["lines"] = plan_posts(state, alerts, failed, now, settings)
+        return updated
+
+    _load_and_plan(memory, change, state_key=state_key)
+    lines = planned["lines"]
+    sent = 0
+    if lines:
+        text = f"*{title}*\n" + "\n".join(f"• {line}" for line in lines)
+        result = post_ops_text(text, target, notifier=notifier)
+        if result.get("ok"):
+            sent = len(lines)
+        else:
+            logger.warning("ops alert post failed: %s", result.get("error"))
+            fired = {alert.key for alert in alerts}
+
+            def unpost(state: dict[str, Any]) -> dict[str, Any]:
+                active = dict(state.get("active") or {})
+                for key in fired & set(active):
+                    if active[key].get("last_posted") == now.isoformat():
+                        active[key] = {**active[key], "last_posted": ""}
+                return {**state, "active": active}
+
+            _load_and_plan(memory, unpost, state_key=state_key)
+    return lines, sent
+
+
 def check_alerts(
     *,
     tenant_id: str = "default",
@@ -431,34 +478,7 @@ def check_alerts(
     settings = settings or AlertSettings.from_env()
     now = now or datetime.now(UTC)
     alerts, failed = run_detectors(memory, settings, now, tenant_id=tenant_id, disk_usage=disk_usage, http_ok=http_ok)
-
-    planned: dict[str, list[str]] = {"lines": []}
-
-    def change(state: dict[str, Any]) -> dict[str, Any]:
-        updated, planned["lines"] = plan_posts(state, alerts, failed, now, settings)
-        return updated
-
-    _load_and_plan(memory, change)
-    lines = planned["lines"]
-    sent = 0
-    if lines:
-        text = "*TS Harness alerts*\n" + "\n".join(f"• {line}" for line in lines)
-        result = post_ops_text(text, target, notifier=notifier)
-        if result.get("ok"):
-            sent = len(lines)
-        else:
-            logger.warning("ops alert post failed: %s", result.get("error"))
-            # Forget this round's posts so the next run tries again instead of waiting out the repeat window.
-            fired = {alert.key for alert in alerts}
-
-            def unpost(state: dict[str, Any]) -> dict[str, Any]:
-                active = dict(state.get("active") or {})
-                for key in fired & set(active):
-                    if active[key].get("last_posted") == now.isoformat():
-                        active[key] = {**active[key], "last_posted": ""}
-                return {**state, "active": active}
-
-            _load_and_plan(memory, unpost)
+    lines, sent = post_alerts(memory, alerts, failed, now, settings, target, notifier=notifier)
     for alert in alerts:
         logger.info("ops alert firing key=%s", alert.key)
     return {

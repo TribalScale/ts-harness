@@ -237,7 +237,7 @@ def _patch_waiting_tasks(
         if not isinstance(body, str) or not body.strip():
             continue
         try:
-            memory.patch_task_input(str(task.get("id")), {**task_input, "work_order_body": with_amendments(body, [amendment])}, actor=actor)
+            memory.merge_task_input(str(task.get("id")), {"work_order_body": with_amendments(body, [amendment])}, actor=actor)
             patched += 1
         except Exception as exc:  # noqa: BLE001 - the runner re-applies it before the step runs
             logger.warning("amendment not patched into task %s: %s", task.get("id"), exc)

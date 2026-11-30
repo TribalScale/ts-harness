@@ -153,9 +153,39 @@ Enable with `TS_HARNESS_HOOK_ENGINE=true` (default).
 
 ## Memory-api extensions
 
-- `PATCH /workflow/task/{id}/input` — hydrate merges
+- `POST /workflow/task/{id}/input/merge` — set and remove keys of a step's input atomically (see below)
+- `PATCH /workflow/task/{id}/input` — replace a step's whole input (kept for compatibility)
 - `POST /workflow/resume-external` — external wait resume
 - `GET /workflows/{id}/children` — fork/join queries
 - `POST /workflows/{id}/cancel` — workflow-level cancel
 
 Migration `014_workflow_wait_tokens.sql` adds `wait_token` and `expected_event_type` on `workflow_tasks`.
+
+### Writing a step's input
+
+A step's `input` is one jsonb object that several writers touch: the runner, hooks, the stuck-step
+arbiter, human decisions, webhooks, retries. Replacing the whole object from a copy read earlier
+undoes whatever changed in between (a retry cleared `_awaiting_human_decision`, then a writer
+holding an older copy put it back on a running step). So:
+
+- **Merge, don't replace.** `POST /workflow/task/{id}/input/merge` with
+  `{"set": {key: value}, "remove": [key, ...], "actor": "...", "expected_version": n?}` runs
+  `input = (COALESCE(input, '{}') || set) - remove` in one UPDATE, audits it as
+  `workflow_task_input_patched` (with the keys set and removed), and returns
+  `{"id", "input", "input_version"}`. Keys it does not name keep what is stored now, so writers of
+  different keys never undo each other. To clear a key, `remove` it rather than writing `null`
+  (readers treat a missing key and `null` the same). An empty merge changes nothing and returns
+  the stored input and version. `MemoryClient.merge_task_input(task_id, set, remove=..., actor=...,
+  expected_version=...)` and the workflow runner's memory client wrap it.
+- **Input version.** `workflow_tasks.input_version` (migration `059_task_input_version.sql`) goes
+  up by one on every change to `input`, from any statement: a trigger bumps it whenever the new
+  input differs from the old, so the replace and merge routes, retries, resume-blocked, pause holds,
+  wait expiry and data retention all count. Task rows returned by the memory API carry it.
+- **Optimistic concurrency.** When `expected_version` is sent (on merge or on the replace route)
+  and the stored version differs, nothing is written and the API answers `409`
+  `{"code": "input_version_conflict", "version": <current>}`; the clients raise
+  `MemoryApiConflict`. A writer whose new value depends on the stored one (appending to a list,
+  adding to a set) uses `ts_harness.memory.task_input.update_task_input`, which sends the version it
+  read and, on a conflict, re-reads the step and recomputes, up to three times.
+- `POST /workflow/task/resume-blocked` also takes `remove`, so a human decision can drop the
+  decision flag in the same update that re-queues the step.

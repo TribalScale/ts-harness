@@ -810,6 +810,35 @@ class EcsLauncher:
         return "exited" if tasks[0].get("lastStatus") == _ECS_STOPPED else "running"
 
 
+def describe_only_launcher(name: str, environ: Mapping[str, str] | None = None) -> Launcher | None:
+    """A launcher good enough to ``describe`` workers started by launcher ``name``, or None.
+
+    Used outside the coding-launcher process (the self-checks run in agent-runtime): ECS needs
+    only the cluster and region, local Docker only a reachable ``docker`` CLI. Never starts or
+    stops anything itself.
+    """
+    env = environ if environ is not None else os.environ
+    if name == "ecs":
+        cluster = str(env.get("CODING_ECS_CLUSTER") or "").strip()
+        if not cluster:
+            return None
+        config = EcsConfig(
+            cluster=cluster,
+            task_definition=str(env.get("CODING_ECS_TASK_DEFINITION") or "").strip(),
+            subnets=_split(env.get("CODING_ECS_SUBNETS")),
+            security_groups=_split(env.get("CODING_ECS_SECURITY_GROUPS")),
+            region=str(env.get("CLOUD_REGION") or env.get("AWS_REGION") or "").strip(),
+        )
+        return EcsLauncher(config, environ=env, max_attempts=1)
+    if name == "local":
+        import shutil
+
+        if not shutil.which("docker"):
+            return None
+        return LocalDockerLauncher(LocalDockerConfig(), environ=env)
+    return None
+
+
 def build_launcher(environ: Mapping[str, str] | None = None) -> Launcher:
     env = environ if environ is not None else os.environ
     kind = str(env.get("CODING_LAUNCHER") or "").strip().lower()

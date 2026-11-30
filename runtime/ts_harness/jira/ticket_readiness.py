@@ -395,13 +395,12 @@ def check_ready(
         jira.comment(key, text)
     except Exception as exc:  # noqa: BLE001 - the chat and the Inbox still get the questions
         logger.warning("questions not posted on %s: %s", key, exc)
-    from ts_harness.workflows.human_decisions import _input
     from ts_harness.workflows.system_steps import StepBlocked
     from ts_harness.workflows.work_order_waves import HUMAN_DECISION_KEY
 
     try:
-        memory.patch_task_input(str(task["id"]), {**_input(task), HUMAN_DECISION_KEY: {
-            "reason": WAIT_REASON, "since": _now(), "asked_at": _now(), "jira_issue_key": key}})
+        memory.merge_task_input(str(task["id"]), {HUMAN_DECISION_KEY: {
+            "reason": WAIT_REASON, "since": _now(), "asked_at": _now(), "jira_issue_key": key}}, actor="orchestrator")
     except Exception as exc:  # noqa: BLE001
         logger.warning("waiting mark not saved on %s: %s", key, exc)
     raise StepBlocked(f"{CHAT_MARK} {chat_text(key, result)}", output={"readiness": result, "jira_comment": text})

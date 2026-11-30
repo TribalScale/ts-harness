@@ -659,8 +659,50 @@ class MemoryApiClient:
     def consume_coding_job(self, job_id: str) -> dict[str, Any]:
         return self._request("POST", f"/coding-jobs/{job_id}/consume", {})
 
-    def patch_task_input(self, task_id: str, input_data: dict[str, Any], *, actor: str = "workflow-runner") -> dict[str, Any]:
-        return self._request("PATCH", f"/workflow/task/{task_id}/input", {"input": input_data, "actor": actor})
+    def patch_task_input(
+        self,
+        task_id: str,
+        input_data: dict[str, Any],
+        *,
+        actor: str = "workflow-runner",
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Replace a step's whole input; prefer ``merge_task_input`` (see ts_harness.memory.task_input)."""
+        body: dict[str, Any] = {"input": input_data, "actor": actor}
+        if expected_version is not None:
+            body["expected_version"] = int(expected_version)
+        return self._conflict_aware("PATCH", f"/workflow/task/{task_id}/input", body)
+
+    def merge_task_input(
+        self,
+        task_id: str,
+        set: dict[str, Any] | None = None,  # noqa: A002 - mirrors the API field
+        remove: list[str] | None = None,
+        *,
+        actor: str,
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        """Set and remove top-level keys of a step's input in one atomic update."""
+        from ts_harness.memory.task_input import task_input_merge_body
+
+        body = task_input_merge_body(set, remove, actor=actor, expected_version=expected_version)
+        return self._conflict_aware("POST", f"/workflow/task/{task_id}/input/merge", body)
+
+    def _conflict_aware(self, method: str, path: str, body: dict[str, Any]) -> Any:
+        """``_request``, with a stale ``expected_version`` raised as ``MemoryApiConflict``."""
+        from ts_harness.memory.client import MemoryApiConflict
+        from ts_harness.memory.task_input import CONFLICT_CODE
+
+        try:
+            return self._request(method, path, body)
+        except RuntimeError as exc:
+            try:
+                detail = json.loads(str(exc))
+            except ValueError:
+                detail = None
+            if isinstance(detail, dict) and detail.get("code") == CONFLICT_CODE:
+                raise MemoryApiConflict(str(detail.get("error") or exc), detail) from exc
+            raise
 
     def kv_get(self, namespace: str, key: str) -> dict[str, Any]:
         quoted = urllib.parse.quote(key, safe="")
@@ -1499,9 +1541,11 @@ class WorkflowRunner:
         if not stamped:
             return task_input
         updated = {**task_input, run_versions.VERSIONS_KEY: stamped}
-        if task_input.get(run_versions.VERSIONS_KEY) != stamped and hasattr(self.memory, "patch_task_input"):
+        if task_input.get(run_versions.VERSIONS_KEY) != stamped and hasattr(self.memory, "merge_task_input"):
             try:
-                self.memory.patch_task_input(str(task.get("id")), updated, actor="workflow-runner")
+                self.memory.merge_task_input(
+                    str(task.get("id")), {run_versions.VERSIONS_KEY: stamped}, actor="workflow-runner"
+                )
             except Exception as exc:  # noqa: BLE001 - the step runs without its stored tag
                 log_event("run_tagging_error", task_id=task.get("id"), error=str(exc))
         return updated
@@ -2237,7 +2281,12 @@ class WorkflowRunner:
             client = _workflow_engine().client
             filled = fill_missing_inputs(client, {**task, "input": task_input}, stage)
             if filled != task_input:
-                client.patch_task_input(str(task.get("id")), filled, actor="workflow-runner")
+                from ts_harness.memory.task_input import input_changes, stored_input
+
+                # Only the keys it filled: the rest of the stored input may have moved on since.
+                client.merge_task_input(
+                    str(task.get("id")), input_changes(stored_input(task), filled), actor="workflow-runner"
+                )
                 log_event(
                     "stage_inputs_filled",
                     workflow_id=task.get("workflow_id"),

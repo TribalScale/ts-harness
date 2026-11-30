@@ -313,7 +313,7 @@ class RepinChecksWaitTests(unittest.TestCase):
         ]}
         moved = repin_checks_waits({"pr_url": pr, "head_sha": "new"}, tenant_id="default", memory=memory)
         self.assertEqual(moved, ["t-checks"])
-        task_id, patched = memory.patch_task_input.call_args.args
+        task_id, patched = memory.merge_task_input.call_args.args
         self.assertEqual(task_id, "t-checks")
         self.assertEqual(patched["_wait_match"]["head_sha"], "new")
         self.assertEqual(patched["_wait_options"]["heads"][0]["head_sha"], "new")
@@ -326,7 +326,7 @@ class RepinChecksWaitTests(unittest.TestCase):
             {"task_id": "t", "input": {"_wait_options": {"heads": [{"pr_url": "https://github.com/o/r/pull/1", "head_sha": "abc"}]}}}]}
         self.assertEqual(repin_checks_waits({"pr_url": "https://github.com/o/r/pull/1", "head_sha": "abc"}, tenant_id="default", memory=memory), [])
         self.assertEqual(repin_checks_waits({"pr_url": "", "head_sha": "abc"}, tenant_id="default", memory=memory), [])
-        memory.patch_task_input.assert_not_called()
+        memory.merge_task_input.assert_not_called()
 
 
 class ConflictingMergeWaitTests(unittest.TestCase):

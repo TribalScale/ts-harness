@@ -116,7 +116,7 @@ class ProgramPhaseAfterPersistTests(unittest.TestCase):
                 },
             ],
         }
-        client.patch_task_input.side_effect = lambda task_id, merged, actor=None: {
+        client.merge_task_input.side_effect = lambda task_id, merged, actor=None: {
             "id": task_id,
             "input": merged,
         }
@@ -143,7 +143,7 @@ class ProgramPhaseAfterPersistTests(unittest.TestCase):
                     }
                 },
             )
-        patched = client.patch_task_input.call_args.args[1]
+        patched = client.merge_task_input.call_args.args[1]
         self.assertEqual(patched["pr_url"], "https://github.com/org/app/pull/7")
         self.assertEqual(patched["work_order_id"], "WO-002")
 

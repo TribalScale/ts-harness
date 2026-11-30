@@ -432,8 +432,8 @@ class WaitMatchPersistenceTests(unittest.TestCase):
         with patch.object(wait_external, "load_workflow_payload", return_value=({}, [])):
             out = wait_external.handle(ctx)
         self.assertEqual(out["match"], {"head_sha": "h1"})
-        patched = memory.patch_task_input.call_args.args[1]
-        self.assertEqual(patched, {"a": 1, "_wait_match": {"head_sha": "h1"}})
+        patched = memory.merge_task_input.call_args.args[1]
+        self.assertEqual(patched, {"_wait_match": {"head_sha": "h1"}})
 
 
 class PollerUsesClientTests(unittest.TestCase):

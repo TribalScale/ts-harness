@@ -162,6 +162,17 @@ jobs = [
         "active_end": "23:59",
         "timezone": "UTC",
     },
+    # Self-checks: cron runs once, one scheduler lease holder, no stale waiting flags, workers
+    # match coding jobs, silent jobs get marked lost, blocked steps have a way forward.
+    {
+        "name": "harness-self-checks",
+        "kind": "system",
+        "handler": "harness_self_checks",
+        "interval_seconds": 600,
+        "active_start": "00:00",
+        "active_end": "23:59",
+        "timezone": "UTC",
+    },
     # Records each GitHub App installation's remaining REST quota for the dashboard and alarm.
     {
         "name": "github-rate-limits",

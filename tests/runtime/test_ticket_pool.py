@@ -78,7 +78,7 @@ class FillAndRefillTests(unittest.TestCase):
                       side_effect=lambda m, wid: ({"id": wid}, []) if wid.startswith("c") else ({}, [fill, join])):
             pinned = tp.refill(ctx, join, jira=jira)
         self.assertEqual([c["label"] for c in pinned], ["P-3", "P-5", "P-4"])
-        patched = memory.patch_task_input.call_args.args[1]["_wait_options"]["children"]
+        patched = memory.merge_task_input.call_args.args[1]["_wait_options"]["children"]
         self.assertEqual(len(patched), 3)
         self.assertEqual(tp.left_behind(["P-3", "P-4", "P-5", "P-6"], pinned), ["P-6"])
 

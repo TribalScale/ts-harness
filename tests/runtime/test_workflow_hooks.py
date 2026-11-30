@@ -132,7 +132,7 @@ class WorkflowHookTests(unittest.TestCase):
                 },
             ],
         }
-        client.patch_task_input.side_effect = lambda task_id, merged, actor=None: {
+        client.merge_task_input.side_effect = lambda task_id, merged, actor=None: {
             "id": task_id,
             "input": merged,
         }
@@ -157,7 +157,7 @@ class WorkflowHookTests(unittest.TestCase):
         results = hydrate_input.hydrate_downstream(ctx, ["qa_gate"])
 
         self.assertEqual(len(results), 1)
-        patched = client.patch_task_input.call_args.args[1]
+        patched = client.merge_task_input.call_args.args[1]
         self.assertEqual(patched["pr_url"], "https://github.com/org/app/pull/7")
         self.assertEqual(patched["work_order_id"], "WO-002")
         self.assertEqual(patched["work_order_ref"], "WO-002")
@@ -191,7 +191,7 @@ class WorkflowHookTests(unittest.TestCase):
                 },
             ],
         }
-        client.patch_task_input.side_effect = lambda task_id, merged, actor=None: {
+        client.merge_task_input.side_effect = lambda task_id, merged, actor=None: {
             "id": task_id,
             "input": merged,
         }
@@ -216,8 +216,8 @@ class WorkflowHookTests(unittest.TestCase):
         results = hydrate_input.hydrate_downstream(ctx, ["qa_gate"])
 
         self.assertEqual(len(results), 1)
-        self.assertEqual(client.patch_task_input.call_args.args[0], "qa-2")
-        patched = client.patch_task_input.call_args.args[1]
+        self.assertEqual(client.merge_task_input.call_args.args[0], "qa-2")
+        patched = client.merge_task_input.call_args.args[1]
         self.assertEqual(patched["pr_url"], "https://github.com/org/app/pull/8")
         self.assertEqual(patched["work_order_id"], "WO-003")
 

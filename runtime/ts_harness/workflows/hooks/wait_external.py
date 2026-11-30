@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from ts_harness.memory.task_input import update_task_input
 from ts_harness.workflows.expressions import resolve_value
 from ts_harness.workflows.hooks._helpers import load_workflow_payload
 from ts_harness.workflows.registry import HookContext
@@ -71,13 +72,9 @@ def handle(ctx: HookContext) -> dict[str, Any]:
         )
         resolved_match = {"match_all": expected_urls}
         # Seed the received set so partial merges accumulate idempotently.
-        merged_input = {
-            **(ctx.task.get("input") or {}),
-            "_merge_received": _received_urls(ctx.task),
-        }
         try:
-            ctx.memory_client.patch_task_input(
-                str(ctx.task["id"]), merged_input, actor=ctx.actor
+            ctx.memory_client.merge_task_input(
+                str(ctx.task["id"]), {"_merge_received": _received_urls(ctx.task)}, actor=ctx.actor
             )
         except Exception:
             pass
@@ -89,10 +86,8 @@ def handle(ctx: HookContext) -> dict[str, Any]:
         }
         if resolved_match:
             try:
-                ctx.memory_client.patch_task_input(
-                    str(ctx.task["id"]),
-                    {**(ctx.task.get("input") or {}), "_wait_match": resolved_match},
-                    actor=ctx.actor,
+                ctx.memory_client.merge_task_input(
+                    str(ctx.task["id"]), {"_wait_match": resolved_match}, actor=ctx.actor
                 )
             except Exception:
                 pass
@@ -324,7 +319,7 @@ def _resume_upstream(
     if status["state"] == "pending":
         task_input = task.get("input") if isinstance(task.get("input"), dict) else {}
         options = {**dict(task_input.get("_wait_options") or {}), "pending": status["pending"]}
-        ctx.memory_client.patch_task_input(str(task["id"]), {**task_input, "_wait_options": options}, actor=ctx.actor)
+        ctx.memory_client.merge_task_input(str(task["id"]), {"_wait_options": options}, actor=ctx.actor)
         return {"status": "awaiting_more_upstream", "task_id": str(task["id"]), "pending": status["pending"]}
     output = {"event_type": event_type, "external_event": payload, "environment": slot, "upstream": status["upstream"]}
     if status["state"] == "failed":
@@ -365,10 +360,18 @@ def _resume_match_all(
     remaining = sorted(set(expected) - set(received))
 
     if remaining:
-        merged_input = {**(task.get("input") or {}), "_merge_received": received}
-        ctx.memory_client.patch_task_input(
-            str(task["id"]), merged_input, actor=ctx.actor
+        # Two merges can land at once: add to the set as stored now, not to the copy read earlier.
+        written = update_task_input(
+            ctx.memory_client,
+            task,
+            lambda stored: {"_merge_received": sorted(set(_received_urls({"input": stored})) | {incoming})},
+            actor=ctx.actor,
         )
+        stored = written.get("input") if isinstance(written, dict) else None
+        if isinstance(stored, dict):
+            received = _received_urls({"input": stored})
+            remaining = sorted(set(expected) - set(received))
+    if remaining:
         return {
             "status": "awaiting_more_merges",
             "task_id": str(task["id"]),

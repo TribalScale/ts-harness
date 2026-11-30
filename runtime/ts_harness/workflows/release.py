@@ -157,7 +157,7 @@ def _patch_gate_policy(
         "repo": repo,
         "rollback_sha": slot.get("rollback_sha"),
     }
-    memory.patch_task_input(str(gate["id"]), {**task_input, "_approval_policy": policy}, actor=actor)
+    memory.merge_task_input(str(gate["id"]), {"_approval_policy": policy}, actor=actor)
 
 
 def plan_release(
@@ -500,11 +500,7 @@ def prepare_deployment_wait(
     triggered = _step_output(tasks, str(spec.get("trigger_step") or ""))
     match = {"sha": triggered["sha"], "environment": triggered["environment"]}
     options = {"repo": triggered["repo"], "deployment_id": triggered.get("deployment_id"), "release_id": triggered["release_id"]}
-    memory.patch_task_input(
-        str(task["id"]),
-        {**_task_input(task), "_wait_match": match, "_wait_options": options},
-        actor=actor,
-    )
+    memory.merge_task_input(str(task["id"]), {"_wait_match": match, "_wait_options": options}, actor=actor)
     result: dict[str, Any] = {"match": match, "options": options}
     github = github or GitHubClient.from_env()
     state = deployment_state(
@@ -542,11 +538,7 @@ def prepare_sha_checks_wait(
     head = {"pr_url": "", "head_sha": sha, "repo": repo, "required_checks": required_checks_for(repo, defaults)}
     match = {"head_sha": sha}
     options = {"heads": [head], "warnings": []}
-    memory.patch_task_input(
-        str(task["id"]),
-        {**_task_input(task), "_wait_match": match, "_wait_options": options},
-        actor=actor,
-    )
+    memory.merge_task_input(str(task["id"]), {"_wait_match": match, "_wait_options": options}, actor=actor)
     aggregate = aggregate_checks(github or GitHubClient.from_env(), [head])
     result: dict[str, Any] = {"match": match, "options": options, "summary": aggregate}
     if aggregate["state"] in TERMINAL_STATES:

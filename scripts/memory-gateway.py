@@ -33,6 +33,7 @@ from memory_routes.leases import acquire_service_lease  # noqa: E402
 from memory_routes import task_claims as task_claim_routes  # noqa: E402
 from memory_routes import scim as scim_routes  # noqa: E402
 from memory_routes import scale_metrics as scale_metric_routes  # noqa: E402
+from memory_routes import self_checks as self_check_routes  # noqa: E402
 from memory_routes import shared_state as shared_state_routes  # noqa: E402
 from memory_routes import skill_index as skill_index_routes  # noqa: E402
 from memory_routes.directory import (  # noqa: E402
@@ -759,13 +760,16 @@ def resume_blocked_task(conn, body: dict[str, Any]) -> dict[str, str]:
     """Return a step that is blocked for good (not waiting on an event or approval) to pending.
 
     A human decision uses this; ``input`` is merged into the task input so the
-    runner knows what was decided.
+    runner knows what was decided, and the keys in ``remove`` are dropped from it.
     """
     task_id = parse_uuid(body.get("id"))
     actor = str(body.get("actor", "orchestrator"))
     patch = body.get("input") or {}
     if not isinstance(patch, dict):
         raise ValueError("input must be an object")
+    remove = body.get("remove") or []
+    if not isinstance(remove, list) or not all(isinstance(key, str) for key in remove):
+        raise ValueError("remove must be a list of keys")
 
     with conn.cursor() as cur:
         cur.execute(
@@ -778,12 +782,12 @@ def resume_blocked_task(conn, body: dict[str, Any]) -> dict[str, str]:
                 lock_expires_at = NULL,
                 attempt = GREATEST(attempt - 1, 0),
                 next_attempt_at = now(),
-                input = COALESCE(input, '{}'::jsonb) || %s::jsonb
+                input = (COALESCE(input, '{}'::jsonb) || %s::jsonb) - %s::text[]
             WHERE id = %s
               AND status = 'blocked'
               AND COALESCE(error, '') NOT LIKE 'awaiting%%'
             """,
-            (json.dumps(patch), task_id),
+            (json.dumps(patch), list(remove), task_id),
         )
         if getattr(cur, "rowcount", 1) == 0:
             raise ValueError("workflow task is not blocked for a human decision")
@@ -1957,24 +1961,67 @@ def get_workflow_children(conn, workflow_id: str) -> dict[str, Any]:
         return {"children": list(cur.fetchall())}
 
 
-def patch_workflow_task_input(conn, task_id: str, body: dict[str, Any]) -> dict[str, str]:
+class TaskInputConflict(Exception):
+    """The step's input changed since the caller read it (its ``expected_version`` is stale)."""
+
+    def __init__(self, current: int):
+        super().__init__(f"task input changed (now version {current})")
+        self.current = current
+
+
+def _expected_input_version(body: dict[str, Any]) -> int | None:
+    raw = body.get("expected_version")
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise ValueError("expected_version must be an integer")
+    try:
+        return int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("expected_version must be an integer") from exc
+
+
+def _row_value(row: Any, key: str, index: int) -> Any:
+    return row[key] if isinstance(row, dict) else row[index]
+
+
+def _input_write_missed(cur, task_id: str) -> Exception:
+    """A guarded input UPDATE matched no row: a missing task, or a version that moved."""
+    cur.execute("SELECT input_version FROM workflow_tasks WHERE id = %s", (task_id,))
+    row = cur.fetchone()
+    if not row:
+        return ValueError("workflow task not found")
+    return TaskInputConflict(int(_row_value(row, "input_version", 0) or 0))
+
+
+def patch_workflow_task_input(conn, task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Replace a step's whole input.
+
+    Prefer ``merge_workflow_task_input``: a replace written from an older copy undoes whatever
+    changed in between. With ``expected_version`` a moved version is a 409 instead.
+    """
     parsed_id = parse_uuid(task_id)
     actor = str(body.get("actor", "orchestrator"))
     input_data = body.get("input")
     if not isinstance(input_data, dict):
         raise ValueError("input must be an object")
+    expected = _expected_input_version(body)
 
     with conn.cursor() as cur:
+        # workflow_tasks_bump_input_version (migration 059) raises input_version on every change.
         cur.execute(
             """
             UPDATE workflow_tasks
             SET input = %s::jsonb
             WHERE id = %s
+              AND (%s::integer IS NULL OR input_version = %s::integer)
+            RETURNING input_version
             """,
-            (json.dumps(input_data), parsed_id),
+            (json.dumps(input_data), parsed_id, expected, expected),
         )
-        if getattr(cur, "rowcount", 1) == 0:
-            raise ValueError("workflow task not found")
+        row = cur.fetchone()
+        if not row:
+            raise _input_write_missed(cur, parsed_id)
         audit_workflow_event(
             cur,
             "workflow_task_input_patched",
@@ -1983,7 +2030,62 @@ def patch_workflow_task_input(conn, task_id: str, body: dict[str, Any]) -> dict[
             actor,
         )
     conn.commit()
-    return {"id": parsed_id}
+    return {"id": parsed_id, "input_version": int(_row_value(row, "input_version", 0) or 0)}
+
+
+def merge_workflow_task_input(conn, task_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Set and remove top-level keys of a step's input in one UPDATE.
+
+    ``input = (input || set) - remove``: keys the caller does not name keep what is stored now, so
+    writers changing different keys never undo each other. With ``expected_version`` a moved
+    version is a 409.
+    """
+    parsed_id = parse_uuid(task_id)
+    actor = str(body.get("actor", "orchestrator"))
+    set_keys = body.get("set")
+    set_keys = {} if set_keys is None else set_keys
+    if not isinstance(set_keys, dict):
+        raise ValueError("set must be an object")
+    remove = body.get("remove")
+    remove = [] if remove is None else remove
+    if not isinstance(remove, list) or not all(isinstance(key, str) for key in remove):
+        raise ValueError("remove must be a list of keys")
+    both = sorted(set(remove) & set(set_keys))
+    if both:
+        raise ValueError(f"keys both set and removed: {', '.join(both)}")
+    # An empty merge changes nothing (the version stays) and returns the stored input and version.
+    expected = _expected_input_version(body)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE workflow_tasks
+            SET input = (COALESCE(input, '{}'::jsonb) || %s::jsonb) - %s::text[]
+            WHERE id = %s
+              AND (%s::integer IS NULL OR input_version = %s::integer)
+            RETURNING input, input_version
+            """,
+            (json.dumps(set_keys), list(remove), parsed_id, expected, expected),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise _input_write_missed(cur, parsed_id)
+        audit_workflow_event(
+            cur,
+            "workflow_task_input_patched",
+            "Workflow task input updated",
+            {"task_id": parsed_id, "set": sorted(set_keys), "remove": sorted(remove)},
+            actor,
+        )
+    conn.commit()
+    stored = _row_value(row, "input", 0)
+    if isinstance(stored, str):
+        stored = json.loads(stored)
+    return {
+        "id": parsed_id,
+        "input": stored or {},
+        "input_version": int(_row_value(row, "input_version", 1) or 0),
+    }
 
 
 def patch_workflow_task_output(conn, task_id: str, body: dict[str, Any]) -> dict[str, str]:
@@ -5800,6 +5902,9 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"tasks": list_ready_workflow_tasks(conn, body)})
                 elif self.path == "/workflow/retry":
                     self._send_json(200, retry_workflow_task(conn, body))
+                elif self.path.startswith("/workflow/task/") and self.path.endswith("/input/merge"):
+                    task_id = self.path.removeprefix("/workflow/task/").removesuffix("/input/merge")
+                    self._send_json(200, merge_workflow_task_input(conn, task_id, body))
                 elif self.path == "/workflow/task/resume-approval":
                     self._send_json(200, resume_tool_approval_task(conn, body))
                 elif self.path == "/workflow/task/resume-blocked":
@@ -5818,6 +5923,8 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     self._send_json(200, running_ticket_work(conn, body))
                 elif self.path == "/workflow/repeated-step-runs":
                     self._send_json(200, list_repeated_step_runs(conn, body))
+                elif self.path == "/ops/self-check-facts":
+                    self._send_json(200, self_check_routes.self_check_facts(conn, body))
                 elif self.path == "/workflow/runtime":
                     self._send_json(200, record_runtime_task(conn, body))
                 elif self.path == "/workflow/stale":
@@ -5880,6 +5987,8 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     self._send_json(200, update_workflow_compensation_status(conn, workflow_id, body))
                 else:
                     self._send_json(404, {"error": "not found"})
+        except TaskInputConflict as exc:
+            self._send_json(409, {"error": str(exc), "code": "input_version_conflict", "version": exc.current})
         except LookupError as exc:
             self._send_json(404, {"error": str(exc)})
         except ValueError as exc:
@@ -5943,6 +6052,8 @@ class MemoryHandler(BaseHTTPRequestHandler):
                     self._send_json(200, patch_delivery_program(conn, program_id, body))
                 else:
                     self._send_json(404, {"error": "not found"})
+        except TaskInputConflict as exc:
+            self._send_json(409, {"error": str(exc), "code": "input_version_conflict", "version": exc.current})
         except LookupError as exc:
             self._send_json(404, {"error": str(exc)})
         except ValueError as exc:

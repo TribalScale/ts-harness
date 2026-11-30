@@ -596,15 +596,23 @@ class RuntimeState:
         if str(payload.get("kind") or "") == "system":
             from ts_harness.gateway.system_jobs import dispatch_system_job
 
+            from ts_harness.gateway.service_lease import default_holder
+
             result = dispatch_system_job(payload)
+            audit_payload: dict[str, Any] = {
+                "handler": payload.get("handler"),
+                "result": result if isinstance(result, dict) else {"status": "ok"},
+                # Which process ran it (the scheduler lease holder id), so the self-checks can tell
+                # two schedulers apart; a "run now" from the admin console is marked forced.
+                "process": default_holder(),
+            }
+            if payload.get("forced"):
+                audit_payload["forced"] = True
             self.audit.append(
                 tenant_id=self.config.gateway.default_tenant_id,
                 action_type="system_cron_job",
                 actor_id="scheduler",
-                payload={
-                    "handler": payload.get("handler"),
-                    "result": result if isinstance(result, dict) else {"status": "ok"},
-                },
+                payload=audit_payload,
             )
             self.metrics.inc("system_cron_runs")
             if payload.get("handler") == "start_program" and isinstance(result, dict):

@@ -308,11 +308,7 @@ def prepare_children_wait(
     if not children:
         raise ValueError("join_wave resolved no child workflows")
     options = {"children": children}
-    memory.patch_task_input(
-        str(task["id"]),
-        {**_task_input(task), "_wait_match": {}, "_wait_options": options},
-        actor=actor,
-    )
+    memory.merge_task_input(str(task["id"]), {"_wait_match": {}, "_wait_options": options}, actor=actor)
     result: dict[str, Any] = {"match": {}, "options": options}
     aggregate = wave_result(memory, children)
     if aggregate["state"] != "pending":
