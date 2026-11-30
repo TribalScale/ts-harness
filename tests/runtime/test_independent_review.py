@@ -168,7 +168,7 @@ class ChecksWaitTests(unittest.TestCase):
         )
         self.assertEqual(prepared["match"], {"head_sha": "sha7", "repo": "o/r"})
         self.assertNotIn("ready", prepared)
-        patched = memory.patch_task_input.call_args.args[1]
+        patched = memory.merge_task_input.call_args.args[1]
         self.assertEqual(patched["_wait_match"], {"head_sha": "sha7", "repo": "o/r"})
         self.assertEqual(patched["_wait_options"]["heads"][0]["required_checks"], ["ci"])
         github.check_summary.assert_called_with("o", "r", "sha7", required=["ci"])

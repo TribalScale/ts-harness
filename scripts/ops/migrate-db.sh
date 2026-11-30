@@ -73,6 +73,7 @@ ORDER=(
   056_improvement_proposals.sql
   057_harness_self_issues.sql
   058_task_output_patch_audit.sql
+  059_task_input_version.sql
   060_compute_cost.sql
 )
 

@@ -171,8 +171,8 @@ class RunnerTaggingTests(unittest.TestCase):
         def acquire_leader(self, runner_id, ttl_seconds):
             return True
 
-        def patch_task_input(self, task_id, input_data, *, actor="orchestrator"):
-            self.patched.append((task_id, input_data))
+        def merge_task_input(self, task_id, set=None, remove=None, *, actor="orchestrator", expected_version=None):  # noqa: A002
+            self.patched.append((task_id, set))
             return {}
 
     def run_task(self, memory_cls=None, **env):
@@ -195,14 +195,14 @@ class RunnerTaggingTests(unittest.TestCase):
         self.assertNotIn("_versions", payload["input"])
         ((task_id, stored),) = memory.patched
         self.assertEqual(task_id, "task-1")
-        self.assertEqual(stored["topic"], "x")
+        self.assertEqual(set(stored), {"_versions"})  # only the stamp is written; the rest stays as stored
         self.assertEqual(stored["_versions"]["workflow"], {"type": "campaign", "version": "1.4.0"})
         self.assertEqual(stored["_versions"]["variants"], {"canary": "b"})
         self.assertEqual(stored["_versions"]["step"], "publish")
 
     def test_tagging_failures_never_stop_the_dispatch(self):
         class Broken(self.Memory):
-            def patch_task_input(self, *args, **kwargs):
+            def merge_task_input(self, *args, **kwargs):
                 raise RuntimeError("memory api down")
 
         memory, payload = self.run_task(Broken)
@@ -264,7 +264,7 @@ class InterventionTests(unittest.TestCase):
         engine._context.return_value = mock.MagicMock(stage=skeleton.stage("deliver_work_order"), extras={}, workflow={})
         with mock.patch("ts_harness.workflows.hooks.notify_bound_channel.handle"):
             human_decisions.decide(engine, "wf", "t1", "retry", actor="dana@example.com")
-        task_id, stored = engine.client.patch_task_input.call_args.args
+        task_id, stored = engine.client.merge_task_input.call_args.args
         self.assertEqual(task_id, "t1")
         (entry,) = stored["_decision_log"]
         self.assertEqual((entry["action"], entry["actor"], entry["after_arbiter"]), ("retry", "dana@example.com", "retry"))
@@ -279,7 +279,7 @@ class InterventionTests(unittest.TestCase):
                 "error": "transport_error: coding job lost", "input": {"_awaiting_human_decision": {"reason": "transport"}}}
         engine = mock.MagicMock()
         engine.client.get_workflow.return_value = {"workflow": {"id": "wf"}, "tasks": [task]}
-        engine.client.patch_task_input.side_effect = RuntimeError("down")
+        engine.client.merge_task_input.side_effect = RuntimeError("down")
         engine._context.return_value = mock.MagicMock(stage=skeleton.stage("deliver_work_order"), extras={}, workflow={})
         with mock.patch("ts_harness.workflows.hooks.notify_bound_channel.handle"):
             result = human_decisions.decide(engine, "wf", "t1", "retry", actor="dana@example.com")

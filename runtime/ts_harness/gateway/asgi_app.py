@@ -2588,6 +2588,35 @@ async def admin_resume(request: Request) -> Response:
     return await _admin_pause_action(body, auth, "resume")
 
 
+async def admin_self_checks(request: Request) -> Response:
+    """The latest harness self-check results (status, summary, last violation per check) for System → Health."""
+    try:
+        _check_origin(request)
+        auth = _auth(request, {})
+        _require_admin(get_runtime(), auth, "view")
+    except AuthError as exc:
+        return _json({"error": str(exc)}, exc.status)
+    from ts_harness.self_checks import CHECKS, latest_results
+
+    latest = await asyncio.to_thread(latest_results)
+    stored = {str(item.get("id")): item for item in latest.get("checks") or [] if isinstance(item, dict)}
+    checks = []
+    for check_id, title in CHECKS:
+        item = stored.get(check_id) or {}
+        # Summaries are counts only; evidence (ticket keys, workflow ids) stays out of the console,
+        # which shows tickets only to people who can read their program.
+        checks.append(
+            {
+                "id": check_id,
+                "title": title,
+                "status": str(item.get("status") or "pending"),
+                "summary": str(item.get("summary") or "Not run yet."),
+                "last_violation": item.get("last_violation") if isinstance(item.get("last_violation"), dict) else None,
+            }
+        )
+    return _json({"checked_at": latest.get("checked_at"), "checks": checks})
+
+
 async def admin_pause_state(request: Request) -> Response:
     """Every pause (global, programs, tickets) and the steps they hold, for the programs the caller can read."""
     try:
@@ -5159,6 +5188,7 @@ routes = [
     Route("/admin/workflows/decide", endpoint=admin_workflows_decide, methods=["POST"]),
     Route("/admin/workflows/{workflow_id}/take-over", endpoint=admin_take_over, methods=["GET"]),
     Route("/admin/workflows/amend", endpoint=admin_workflows_amend, methods=["POST"]),
+    Route("/admin/self-checks", endpoint=admin_self_checks, methods=["GET"]),
     Route("/admin/pause", endpoint=admin_pause_state, methods=["GET"]),
     Route("/admin/pause", endpoint=admin_pause, methods=["POST"]),
     Route("/admin/resume", endpoint=admin_resume, methods=["POST"]),

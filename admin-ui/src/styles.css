@@ -3335,4 +3335,6 @@ form {
 .board-pause { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
 .coding-pause { margin-bottom: 1rem; }
 .coding-pause-list { padding-left: 1.1rem; display: grid; gap: 0.3rem; }
+.self-checks { margin-top: 1rem; }
+.self-checks-list { list-style: none; padding-left: 0; display: grid; gap: 0.4rem; }
 .story-event-paused .story-dot { background: var(--warning, #b7791f); }

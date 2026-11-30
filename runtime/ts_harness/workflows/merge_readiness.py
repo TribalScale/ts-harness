@@ -412,11 +412,7 @@ def prepare_checks_wait(
         "heads": [{k: v for k, v in head.items() if k != "program_id"} for head in heads],
         "warnings": warnings,
     }
-    memory.patch_task_input(
-        str(task["id"]),
-        {**(task.get("input") or {}), "_wait_match": match, "_wait_options": options},
-        actor="workflow-runner",
-    )
+    memory.merge_task_input(str(task["id"]), {"_wait_match": match, "_wait_options": options}, actor="workflow-runner")
     workflow_program_id = workflow_program(memory, workflow)
     for head in heads:
         program_id = head.get("program_id") or workflow_program_id
@@ -535,13 +531,13 @@ def repin_checks_waits(event: dict[str, Any], *, tenant_id: str, memory: Any = N
             if str(head.get("pr_url") or "") == pr_url:
                 head["head_sha"] = head_sha
         options["heads"] = heads
-        task_input["_wait_options"] = options
+        changes: dict[str, Any] = {"_wait_options": options}
         match = dict(task_input.get("_wait_match") or {})
         if match.get("head_sha") and len(heads) == 1:
             match["head_sha"] = head_sha
-            task_input["_wait_match"] = match
+            changes["_wait_match"] = match
         try:
-            memory.patch_task_input(task_id, task_input, actor="github-webhook")
+            memory.merge_task_input(task_id, changes, actor="github-webhook")
             moved.append(task_id)
             logger.info("checks wait %s moved to %s for %s", task_id, head_sha[:12], pr_url)
         except Exception as exc:  # noqa: BLE001 - the next push or the poller tries again

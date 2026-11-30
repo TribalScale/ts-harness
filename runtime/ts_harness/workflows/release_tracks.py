@@ -210,7 +210,7 @@ def plan_release_tracks(
         )
         children.append({"workflow_id": child_id, "label": track["repo"]})
         task_input["_forked_children"] = list(children)
-        memory.patch_task_input(str(task.get("id")), task_input, actor=actor)
+        memory.merge_task_input(str(task.get("id")), {"_forked_children": list(children)}, actor=actor)
 
     return {
         "tracks": tracks,
@@ -284,11 +284,7 @@ def prepare_upstream_wait(
     repo = str(track_plan(tasks).get("repo") or "")
     match = {"repo": repo, "environment": slot}
     options = {"environment": slot, "upstream": status["upstream"], "pending": status["pending"]}
-    memory.patch_task_input(
-        str(task["id"]),
-        {**_task_input(task), "_wait_match": match, "_wait_options": options},
-        actor=actor,
-    )
+    memory.merge_task_input(str(task["id"]), {"_wait_match": match, "_wait_options": options}, actor=actor)
     result: dict[str, Any] = {"match": match, "options": options}
     if status["state"] == "ready":
         result["ready"] = {"repo": repo, "environment": slot, "upstream": status["upstream"]}

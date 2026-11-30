@@ -100,13 +100,8 @@ def work_order_label(tasks: list[dict[str, Any]], workflow: dict[str, Any] | Non
 
 
 def mark_awaiting_human_decision(client: Any, task_id: str, tasks: list[dict[str, Any]], *, reason: str) -> None:
-    stored = next((task for task in tasks if str(task.get("id")) == task_id), None)
-    try:  # the input as stored now, so the write keeps what changed since ``tasks`` was read
-        payload = client.get_workflow(str((stored or {}).get("workflow_id") or ""))
-        stored = next((t for t in payload.get("tasks") or [] if str(t.get("id")) == task_id), stored)
-    except Exception:  # noqa: BLE001 - fall back to the copy in hand
-        pass
-    client.patch_task_input(task_id, {**_input(stored), HUMAN_DECISION_KEY: {"reason": reason, "since": _now()}})
+    # One key, merged into the input as stored: whatever changed since ``tasks`` was read stays.
+    client.merge_task_input(task_id, {HUMAN_DECISION_KEY: {"reason": reason, "since": _now()}}, actor="orchestrator")
 
 
 def revision_limit_text(
@@ -313,9 +308,10 @@ def _record_decision(engine: Any, task: dict[str, Any], action: str, actor: str,
     entry: dict[str, Any] = {"action": action, "actor": str(actor or ""), "at": _now()}
     if after_arbiter:
         entry["after_arbiter"] = after_arbiter
-    updated = {**_input(task), DECISION_LOG_KEY: [*decision_log(task), entry][-DECISION_LOG_LIMIT:]}
+    log = [*decision_log(task), entry][-DECISION_LOG_LIMIT:]
+    updated = {**_input(task), DECISION_LOG_KEY: log}
     try:
-        engine.client.patch_task_input(str(task.get("id")), updated, actor=str(actor or "orchestrator"))
+        engine.client.merge_task_input(str(task.get("id")), {DECISION_LOG_KEY: log}, actor=str(actor or "orchestrator"))
     except Exception as exc:  # noqa: BLE001
         import logging
 
@@ -373,7 +369,8 @@ def decide(
         engine.client.resume_blocked_task(
             str(task_id),
             actor=actor,
-            input_patch={"qa_feedback": note, HUMAN_DECISION_KEY: None},
+            input_patch={"qa_feedback": note},
+            input_remove=[HUMAN_DECISION_KEY],
             reason=f"re-run by {actor}",
         )
         ctx.extras["channel_text"] = f"{who} asked to run {label} again; sending it back to OpenCode."
@@ -406,7 +403,7 @@ def decide(
         return {**result, **base, "status": "revising"}
 
     if action == "retry":
-        patch: dict[str, Any] = {HUMAN_DECISION_KEY: None}
+        patch: dict[str, Any] = {}
         if guidance.strip():
             # The rerun's agent sees why the step stopped and what the person wants changed.
             author = "an admin" if who == "An admin" else who
@@ -418,6 +415,7 @@ def decide(
             str(task_id),
             actor=actor,
             input_patch=patch,
+            input_remove=[HUMAN_DECISION_KEY],
             reason=f"retried by {actor}" + (" with guidance" if guidance.strip() else ""),
         )
         ctx.extras["channel_text"] = f"{who} retried {label} at `{step}`" + (
@@ -445,7 +443,8 @@ def decide(
         engine.client.resume_blocked_task(
             str(task_id),
             actor=actor,
-            input_patch={ACCEPT_KEY: {"actor": actor, "at": _now(), "output": output}, HUMAN_DECISION_KEY: None},
+            input_patch={ACCEPT_KEY: {"actor": actor, "at": _now(), "output": output}},
+            input_remove=[HUMAN_DECISION_KEY],
             reason=f"accepted by {actor}",
         )
         ctx.extras["channel_text"] = f"{who} accepted {label} as it is at `{step}`; continuing the delivery."
@@ -454,9 +453,9 @@ def decide(
         return {**base, "status": "accepted"}
 
     stopped_error = f"{STOPPED_PREFIX} {actor}: {error}"[:2000]
-    stopped_input = {**_input(task), HUMAN_DECISION_KEY: None}
-    engine.client.patch_task_input(str(task_id), stopped_input)
+    engine.client.merge_task_input(str(task_id), remove=[HUMAN_DECISION_KEY], actor="orchestrator")
     engine.client.block_task_api(str(task_id), stopped_error, output=output or None, actor=actor)
+    stopped_input = {key: value for key, value in _input(task).items() if key != HUMAN_DECISION_KEY}
     ctx.task = {**task, "error": stopped_error, "input": stopped_input}
     ctx.extras["channel_text"] = f"{who} stopped {label}; its wave will report it as failed."
     engine._maybe_notify(ctx, "blocked")

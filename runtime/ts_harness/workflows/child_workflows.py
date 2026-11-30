@@ -78,7 +78,7 @@ def fork_children(
         )
         children.append({"workflow_id": child_id, "label": label})
         task_input["_forked_children"] = list(children)
-        memory.patch_task_input(str(task.get("id")), task_input, actor=actor)
+        memory.merge_task_input(str(task.get("id")), {"_forked_children": list(children)}, actor=actor)
 
     return {
         "children": children,

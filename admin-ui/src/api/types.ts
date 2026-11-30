@@ -729,6 +729,21 @@ export interface PauseState {
   can_pause_global: boolean;
 }
 
+export type SelfCheckStatus = "ok" | "violation" | "error" | "skipped" | "disabled" | "pending";
+
+export interface SelfCheck {
+  id: string;
+  title: string;
+  status: SelfCheckStatus;
+  summary: string;
+  last_violation?: { at: string; summary: string } | null;
+}
+
+export interface SelfChecksReport {
+  checked_at?: string | null;
+  checks: SelfCheck[];
+}
+
 export interface PauseResult {
   scope: PauseScope;
   target_id: string;

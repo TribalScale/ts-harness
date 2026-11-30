@@ -403,20 +403,11 @@ def _recommendation(verdict: dict[str, Any] | None, decisions: list[str]) -> dic
 # --- acting -------------------------------------------------------------------------------------
 
 
-def _fresh_input(client: Any, task: dict[str, Any]) -> dict[str, Any]:
-    """The step's input as stored now. Judging takes a while; writing back the copy read before it
-    would undo what changed meanwhile (a retry clears the decision flag, and the old copy put it
-    back on a running step)."""
-    try:
-        payload = client.get_workflow(str(task.get("workflow_id") or ""))
-        current = next((t for t in payload.get("tasks") or [] if str(t.get("id")) == str(task["id"])), None)
-    except Exception:  # noqa: BLE001 - fall back to the copy in hand
-        current = None
-    return _input(current) if current is not None else _input(task)
-
-
 def _save(client: Any, task: dict[str, Any], rec: dict[str, Any]) -> None:
-    client.patch_task_input(str(task["id"]), {**_fresh_input(client, task), ARBITER_KEY: rec})
+    """Store the arbiter's record as one key. Judging takes a while; writing back the whole input
+    read before it would undo what changed meanwhile (a retry clears the decision flag, and the old
+    copy put it back on a running step), so only this key is merged into the input as stored."""
+    client.merge_task_input(str(task["id"]), {ARBITER_KEY: rec}, actor="orchestrator")
 
 
 def _comment_on_pr(pr_url: str, text: str) -> None:

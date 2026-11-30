@@ -246,7 +246,7 @@ class UpheldDisputeTests(unittest.TestCase):
 
         self.assertEqual((result["status"], result["reason"]), ("revision_limit", df.UPHELD))
         self.client.create_tasks_bulk.assert_not_called()
-        task_id, patched = self.client.patch_task_input.call_args.args
+        task_id, patched = self.client.merge_task_input.call_args.args
         self.assertEqual((task_id, patched[HUMAN_DECISION_KEY]["reason"]), ("finalize-4", df.UPHELD))
         self.assertIn("Saturdays", self.notified[-1]["channel_text"])
 
@@ -340,7 +340,7 @@ class ArbiterTests(unittest.TestCase):
         self.assertEqual(out["acted"], "override")
         self.assertIn("Saturdays", prompts[0])
         self.assertIn("reviewer-vs-tests", prompts[0])
-        saved = engine.client.patch_task_input.call_args_list[-1].args[1][sa.ARBITER_KEY]
+        saved = engine.client.merge_task_input.call_args_list[-1].args[1][sa.ARBITER_KEY]
         self.assertTrue(saved["actions"][-1]["no_change"])
 
 

@@ -383,7 +383,7 @@ class ReplyAnswerTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "answer_recorded")
         go_ahead.assert_called_once_with(self.gate, "SSO only")
-        recorded = memory.patch_task_input.call_args.args[1]["answers"]
+        recorded = memory.merge_task_input.call_args.args[1]["answers"]
         self.assertEqual(recorded, [answer])
 
     def test_ready_on_an_intake_gate_folds_the_files_into_the_reply(self):

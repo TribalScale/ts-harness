@@ -624,9 +624,9 @@ class ChannelConfirmationExecutionTests(unittest.TestCase):
                 self.assertEqual(result["status"], "answer_recorded")
                 engine.handle_approve.assert_not_called()
                 engine.handle_reject.assert_not_called()
-                task_id, patched = memory.patch_task_input.call_args.args
+                task_id, patched = memory.merge_task_input.call_args.args
                 self.assertEqual(task_id, "gate-1")
-                self.assertEqual(patched, {"summary": "bug", "answers": ["first", text]})
+                self.assertEqual(patched, {"answers": ["first", text]})
                 self.assertEqual(format_workflow_gate_response_ack(result), "Got it. Say ready when you want a draft.")
 
     def test_jira_gate_approves_on_a_named_epic(self):
@@ -1192,7 +1192,7 @@ class IntakeResponseTests(unittest.TestCase):
         engine = MagicMock()
         engine.get_status.side_effect = lambda _wid: {"tasks": [waiting]}
         memory = MagicMock()
-        memory.patch_task_input.side_effect = lambda _tid, data: waiting.update(input=data)
+        memory.merge_task_input.side_effect = lambda _tid, data, **_kw: waiting.update(input={**waiting["input"], **data})
         session = SessionRecord(session_id="s-int", routing_key="rk", tenant_id="t", agent_id="orchestrator",
                                 source="web", metadata={"workflow_id": "wf-1"})
         with patch("ts_harness.workflows.engine.get_workflow_engine", return_value=engine), \
