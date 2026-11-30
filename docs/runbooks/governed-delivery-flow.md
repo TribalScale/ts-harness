@@ -743,6 +743,21 @@ The arbiter reads the step's error, the coding job's result, log tail and file c
 - The record is `_arbiter` on the task input.
 - Projects with `revision_autonomy: conservative` get labels and recommendations only. `TS_HARNESS_STUCK_ARBITER=off` turns the arbiter off. Without a diagnosis model it does nothing.
 
+### Take over locally
+
+A stuck step in the Inbox, and a ticket story while the ticket waits for you, has a **Take over locally** panel with what a person needs to continue by hand. It is read-only: opening it changes nothing on the ticket. It shows:
+
+- the repository, the PR's head branch (and its base) and the PR link;
+- copyable commands, each with a **Copy** button and one to copy them all: `git clone` (if you don't have the repo), `git fetch origin <branch> && git checkout <branch>`, the install commands the last coding run detected from the repo's manifests (for example `npm ci --no-audit --no-fund`, `python -m pip install -q -r requirements.txt`), the check commands verification ran on that run (unit, BDD, type check, lint, the work order's generate commands), and `git push origin <branch>`. Runs from before this release recorded no install commands; the panel says to use the repo's usual install step;
+- the latest blocking findings: the newest blocked code review's blocking findings or QA's defects, else the last run's open pre-push review findings;
+- the work order text (shortened past 8,000 characters);
+- what to do after you push a fix, from what the decisions really do:
+  - **CI** (`await_pr_checks`): your push starts a new CI run; **Retry** waits for CI again, and once it passes, code review and QA run on the new head.
+  - **Code review or QA** (`finalize_code_review`, `qa_gate`): **Retry** and **Accept as is** work from the commit that was already reviewed or tested (the step's input carries the old diff and head), so they do not look at your push. Choose **Revise again** and say in the guidance that you pushed the fix: the coding run starts from the branch with your commit, then CI, code review and QA run on the new head.
+  - **A coding step**: **Revise** runs it again from the branch with your commit.
+
+API: `GET /admin/workflows/{workflow_id}/take-over?task_id=<stuck step>` (`workflows/take_over.py`; `view` permission and read access to the ticket's program). The panel never shows tokens or environment values: repository URLs lose any credentials, and commands lose absolute tool paths and anything that looks like a secret (`*_TOKEN=`, `--password`, known token shapes). A branch name with characters outside `[A-Za-z0-9._/@+-]` gets no command.
+
 ## Pausing and resuming
 
 Pause holds the **next** coding run. A step already running finishes: a coding run, a code review or a QA run in progress completes as usual. Three levels:

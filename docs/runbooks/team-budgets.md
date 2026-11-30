@@ -1,7 +1,11 @@
 # Team LLM budgets
 
 Each team has a monthly LLM budget, measured from the cost the
-[LLM proxy](llm-proxy.md) records. The default is 5,000 USD a month per team.
+[LLM proxy](llm-proxy.md) records, plus the estimated compute cost of the
+team's coding workers that finished this month (unless
+`compute_pricing.include_in_budgets` is false; see "Compute cost" in
+[program-budgets.md](program-budgets.md#compute-cost)). The default is 5,000
+USD a month per team.
 
 | Spend this month | What happens |
 | --- | --- |

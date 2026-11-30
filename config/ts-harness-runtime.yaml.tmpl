@@ -616,3 +616,17 @@ llm_pricing:
   "openai/gpt-6-luna":           {input_per_mtok: 0.1,  output_per_mtok: 0.5, cache_read_per_mtok: 0.01}
   "openai/gpt-4o":               {input_per_mtok: 2.5,  output_per_mtok: 10,  cache_read_per_mtok: 1.25}
   "openai/gpt-4o-mini":          {input_per_mtok: 0.15, output_per_mtok: 0.6, cache_read_per_mtok: 0.075}
+
+# Coding workers' compute cost, shown next to model cost on run cards, ticket stories and programs,
+# and counted in team and program budgets. Estimates at list prices: worker run time x
+# (vCPUs x vcpu_hour + GB x gb_hour); queued time is free. Defaults are AWS Fargate Linux/x86
+# on-demand us-east-1 list prices; set your region's or your discounted prices. Local Docker
+# workers cost 0 unless local_* is set (the host is a fixed cost). Env overrides:
+# TS_HARNESS_PRICE_VCPU_HOUR, TS_HARNESS_PRICE_GB_HOUR, TS_HARNESS_LOCAL_PRICE_VCPU_HOUR,
+# TS_HARNESS_LOCAL_PRICE_GB_HOUR, TS_HARNESS_COMPUTE_IN_BUDGETS (true/false).
+compute_pricing:
+  vcpu_hour: 0.04048
+  gb_hour: 0.004445
+  local_vcpu_hour: 0
+  local_gb_hour: 0
+  include_in_budgets: true

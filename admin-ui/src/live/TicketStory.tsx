@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
-import type { CurrentRun, StepTiming, StoryEvent, StoryFinding, TicketStoryResponse } from "../api/types";
+import type { ComputeDetail, CurrentRun, StepTiming, StoryEvent, StoryFinding, TicketStoryResponse } from "../api/types";
+import { TakeOverPanel } from "../inbox/TakeOverPanel";
 import { FileFeed } from "./FileFeed";
 
 const POLL_MS = 10000;
@@ -34,6 +35,36 @@ export function localTime(iso: string): string {
 
 function money(value: number | null | undefined): string {
   return value == null ? "" : `$${value.toFixed(2)}`;
+}
+
+/** "2 vCPU · 4 GB · 30 m 00 s at $0.04048/vCPU-hour + $0.004445/GB-hour (cloud list price)". */
+export function computeTitle(detail: ComputeDetail | null | undefined): string {
+  if (!detail) return "";
+  const parts: string[] = [];
+  if (detail.cpus) parts.push(`${Number(detail.cpus.toFixed(2))} vCPU`);
+  if (detail.memory_mb) parts.push(`${Number((detail.memory_mb / 1024).toFixed(1))} GB`);
+  if (detail.seconds != null) {
+    const billed = detail.billed_seconds && detail.billed_seconds > detail.seconds ? ` (billed ${preciseDuration(detail.billed_seconds)})` : "";
+    parts.push(`${preciseDuration(detail.seconds)} of worker time${billed}`);
+  }
+  const where = detail.pricing === "local" ? "local worker" : "cloud list price";
+  const prices = `$${detail.price_vcpu_hour ?? 0}/vCPU-hour + $${detail.price_gb_hour ?? 0}/GB-hour (${where})`;
+  const source = detail.size_source ? `Size from: ${detail.size_source}.` : "";
+  return [`${parts.join(" · ")} at ${prices}.`, source, detail.note || ""].filter(Boolean).join(" ");
+}
+
+/** A run's cost: model, compute and total; the numbers behind compute on hover. */
+export function RunCost({ event }: { event: StoryEvent }) {
+  const model = event.model_cost_usd ?? event.cost_usd;
+  const compute = event.compute_cost_usd;
+  if (model == null && compute == null) return null;
+  if (compute == null) return <span className="story-cost">{money(model)}</span>;
+  const total = event.total_cost_usd ?? (model || 0) + compute;
+  return (
+    <span className="story-cost" title={computeTitle(event.compute)}>
+      model {money(model ?? 0)} · compute {money(compute)} · total {money(total)}
+    </span>
+  );
 }
 
 function phaseLine(phases: Record<string, number>): string {
@@ -183,8 +214,8 @@ function EventRow({ event }: { event: StoryEvent }) {
     workerLine(event.worker),
     event.seconds != null && event.kind !== "decision" ? preciseDuration(event.seconds) : "",
     event.queued_seconds && event.queued_seconds >= 60 ? `queued ${preciseDuration(event.queued_seconds)}` : "",
-    money(event.cost_usd),
   ].filter(Boolean);
+  const cost = <RunCost event={event} />;
   const review = reviewLine(event);
   return (
     <li className={`story-event story-event-${event.status} story-kind-${event.kind}`}>
@@ -196,7 +227,13 @@ function EventRow({ event }: { event: StoryEvent }) {
           {event.subtitle && event.kind !== "decision" && event.kind !== "paused" && (
             <span className="muted"> · {event.subtitle}</span>
           )}
-          {meta.length > 0 && <span className="story-meta">{meta.join(" · ")}</span>}
+          {(meta.length > 0 || event.kind === "coding") && (
+            <span className="story-meta">
+              {meta.join(" · ")}
+              {meta.length > 0 && (event.cost_usd != null || event.compute_cost_usd != null) ? " · " : ""}
+              {cost}
+            </span>
+          )}
         </div>
         {(event.kind === "decision" || event.kind === "paused") && event.subtitle && (
           <p className="story-guidance">{event.subtitle}</p>
@@ -213,6 +250,14 @@ function EventRow({ event }: { event: StoryEvent }) {
       </div>
     </li>
   );
+}
+
+/** " · model $1.75 · compute $0.05 · total $1.80"; older stories without compute keep "coding cost". */
+export function storyCost(data: TicketStoryResponse): string {
+  const model = data.model_cost_usd ?? data.cost_usd;
+  if (data.compute_cost_usd == null || !data.compute_runs) return model ? ` · coding cost ${money(model)}` : "";
+  const total = data.total_cost_usd ?? (model || 0) + data.compute_cost_usd;
+  return ` · cost: model ${money(model || 0)} · compute ${money(data.compute_cost_usd)} · total ${money(total)}`;
 }
 
 /** One ticket's story: where the time went, the current run's phases, and every event in order. */
@@ -261,8 +306,14 @@ export function TicketStory({ programId, workflowId }: { programId: string; work
           <p className="story-totals-legend">
             {totals.map((t) => `${t.label} ${preciseDuration(t.seconds)}`).join(" · ")}
             {` · total ${preciseDuration(total)}`}
-            {data.cost_usd ? ` · coding cost ${money(data.cost_usd)}` : ""}
+            {storyCost(data)}
           </p>
+          {data.compute_runs ? (
+            <p className="muted story-cost-note">
+              Compute: {data.compute_minutes ?? 0} min of coding worker time over {data.compute_runs} run
+              {data.compute_runs === 1 ? "" : "s"}, an estimate at list prices; hover a run's cost for its size and price.
+            </p>
+          ) : null}
         </section>
       )}
       {data.current_run && <CurrentRunBreakdown run={data.current_run} />}
@@ -271,6 +322,7 @@ export function TicketStory({ programId, workflowId }: { programId: string; work
           <EventRow key={`${event.at}-${index}`} event={event} />
         ))}
       </ol>
+      {events.some((e) => e.kind === "wait" && e.status === "running") && <TakeOverPanel workflowId={workflowId} />}
       <p className="muted story-footnote">Times are in your local time.</p>
     </div>
   );

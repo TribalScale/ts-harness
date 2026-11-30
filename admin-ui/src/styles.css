@@ -3240,6 +3240,21 @@ form {
 .story-severity-blocker, .story-severity-major { background: var(--bad-bg); color: var(--bad); }
 .story-severity-minor { background: var(--warn-bg); color: var(--warn); }
 .story-footnote { font-size: 0.8em; margin: 0; }
+.story-cost[title] { text-decoration: underline dotted; cursor: help; }
+.story-cost-note { font-size: 0.8em; margin: 0.2rem 0 0; }
+
+/* Take over locally (Inbox stuck step, ticket story) */
+.takeover-head, .takeover-commands-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.takeover-head h3, .takeover-commands-head h4 { margin: 0; }
+.takeover-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0.5rem 0; }
+.takeover-facts dt { color: var(--muted); }
+.takeover-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.takeover-commands { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.4rem; }
+.takeover-command { display: grid; gap: 0.15rem; font-size: 0.88em; }
+.takeover-command-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.takeover-command-line code { flex: 1; min-width: 0; padding: 0.3rem 0.5rem; border-radius: 6px; background: var(--surface-subtle); overflow-x: auto; white-space: pre; }
+.takeover-findings { margin: 0.3rem 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; font-size: 0.9em; }
+.takeover-work-order pre { white-space: pre-wrap; max-height: 20rem; overflow: auto; font-size: 0.85em; }
 @media (max-width: 640px) {
   .story-event { grid-template-columns: 4.5rem 0.8rem 1fr; }
   .story-meta { margin-left: 0; width: 100%; }

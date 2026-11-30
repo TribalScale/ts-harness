@@ -204,7 +204,18 @@ export function BudgetsPage() {
                       </div>
                     )}
                   </td>
-                  <td>{money(team.spent_usd, data.currency)}</td>
+                  <td
+                    title={
+                      team.compute_spent_usd != null
+                        ? `Model ${money(team.model_spent_usd ?? team.spent_usd, data.currency)} · compute ${money(team.compute_spent_usd, data.currency)} (coding workers, an estimate at list prices)`
+                        : undefined
+                    }
+                  >
+                    {money(team.spent_usd, data.currency)}
+                    {team.compute_spent_usd ? (
+                      <span className="muted"> (compute {money(team.compute_spent_usd, data.currency)})</span>
+                    ) : null}
+                  </td>
                   <td>{money(team.budget_usd, data.currency)}</td>
                   <td>
                     <meter

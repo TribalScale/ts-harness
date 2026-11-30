@@ -39,6 +39,27 @@ afterEach(() => {
 });
 
 describe("ProgramBudgetCard", () => {
+  it("splits spend into model and compute and says whether compute counts", () => {
+    const { unmount } = renderPage(
+      <ProgramBudgetCard
+        programId="p-1"
+        budget={budget({ model_spent_usd: 80, compute_spent_usd: 5, compute_in_budgets: true })}
+        onSaved={() => undefined}
+      />,
+    );
+    const split = screen.getByText(/Model 80.00 USD · compute 5.00 USD \(counts toward the budget\)/);
+    expect(split.getAttribute("title")).toMatch(/run time x size x price per vCPU-hour and GB-hour/);
+    unmount();
+    renderPage(
+      <ProgramBudgetCard
+        programId="p-1"
+        budget={budget({ spent_usd: 80, model_spent_usd: 80, compute_spent_usd: 5, compute_in_budgets: false })}
+        onSaved={() => undefined}
+      />,
+    );
+    expect(screen.getByText(/compute 5.00 USD \(not counted toward the budget\)/)).toBeInTheDocument();
+  });
+
   it("shows spend against the budget and what happens at 100%", () => {
     renderPage(<ProgramBudgetCard programId="p-1" budget={budget()} onSaved={() => undefined} />);
     const card = screen.getByRole("region", { name: "Program LLM budget" });

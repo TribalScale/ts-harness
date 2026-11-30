@@ -288,6 +288,78 @@ class SchedulingConfig:
 PROGRAM_BUDGET_ACTIONS = ("downgrade", "stop")
 
 
+# AWS Fargate Linux/x86 on-demand us-east-1 list prices (USD), the defaults for coding workers'
+# compute cost. Keep in step with scripts/memory_routes/compute_cost.py (a test checks it).
+FARGATE_VCPU_HOUR = 0.04048
+FARGATE_GB_HOUR = 0.004445
+COMPUTE_PRICE_ENV = {
+    "vcpu_hour": "TS_HARNESS_PRICE_VCPU_HOUR",
+    "gb_hour": "TS_HARNESS_PRICE_GB_HOUR",
+    "local_vcpu_hour": "TS_HARNESS_LOCAL_PRICE_VCPU_HOUR",
+    "local_gb_hour": "TS_HARNESS_LOCAL_PRICE_GB_HOUR",
+}
+COMPUTE_IN_BUDGETS_ENV = "TS_HARNESS_COMPUTE_IN_BUDGETS"
+
+
+@dataclass
+class ComputePricingConfig:
+    """Prices for coding workers' compute cost (``compute_pricing``), estimates at list prices.
+
+    Cloud workers (ECS/Fargate) use ``vcpu_hour`` and ``gb_hour``; local Docker workers use the
+    ``local_*`` prices, 0 by default because the host is a fixed cost. ``include_in_budgets``
+    adds compute to team and program spend (budgets, alerts, stop/downgrade).
+    """
+
+    vcpu_hour: float = FARGATE_VCPU_HOUR
+    gb_hour: float = FARGATE_GB_HOUR
+    local_vcpu_hour: float = 0.0
+    local_gb_hour: float = 0.0
+    include_in_budgets: bool = True
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "vcpu_hour": self.vcpu_hour,
+            "gb_hour": self.gb_hour,
+            "local_vcpu_hour": self.local_vcpu_hour,
+            "local_gb_hour": self.local_gb_hour,
+            "include_in_budgets": self.include_in_budgets,
+        }
+
+
+def parse_compute_pricing(raw: Any, environ: Any = None) -> ComputePricingConfig:
+    """The ``compute_pricing`` block; ``TS_HARNESS_PRICE_*`` and ``TS_HARNESS_COMPUTE_IN_BUDGETS`` override it."""
+    import os
+
+    raw = dict(raw) if isinstance(raw, dict) else {}
+    env = os.environ if environ is None else environ
+    for key, name in COMPUTE_PRICE_ENV.items():
+        if str(env.get(name) or "").strip():
+            try:
+                raw[key] = float(str(env.get(name)).strip())
+            except ValueError as exc:
+                raise ValueError(f"{name} must be a number") from exc
+    if str(env.get(COMPUTE_IN_BUDGETS_ENV) or "").strip():
+        raw["include_in_budgets"] = str(env.get(COMPUTE_IN_BUDGETS_ENV)).strip().lower() not in {"0", "false", "no", "off"}
+    defaults = ComputePricingConfig()
+
+    def price(key: str) -> float:
+        value = raw.get(key, getattr(defaults, key))
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            raise ValueError(f"compute_pricing.{key} must be a non-negative number")
+        return float(value)
+
+    include = raw.get("include_in_budgets", True)
+    if not isinstance(include, bool):
+        raise ValueError("compute_pricing.include_in_budgets must be true or false")
+    return ComputePricingConfig(
+        vcpu_hour=price("vcpu_hour"),
+        gb_hour=price("gb_hour"),
+        local_vcpu_hour=price("local_vcpu_hour"),
+        local_gb_hour=price("local_gb_hour"),
+        include_in_budgets=include,
+    )
+
+
 @dataclass
 class BudgetsConfig:
     """Monthly LLM budgets per team, in ``currency``. Managers may raise their team up to ``manager_max_monthly``.
@@ -311,6 +383,8 @@ class BudgetsConfig:
     # Monthly cap on the self-improvement loop's own model spend, apart from delivery budgets
     # (ts_harness.improvement.budget). 0 pauses improvement work.
     improvement_monthly_usd: float = 150.0
+    # Coding workers' compute prices and whether compute counts toward budgets (``compute_pricing``).
+    compute: ComputePricingConfig = field(default_factory=ComputePricingConfig)
 
     def settings_payload(self) -> dict[str, Any]:
         return {
@@ -321,6 +395,7 @@ class BudgetsConfig:
             "teams": dict(self.teams),
             "program_default_usd": self.program_default_usd,
             "program_action": self.program_action,
+            "compute_pricing": self.compute.payload(),
         }
 
 
@@ -792,7 +867,7 @@ def parse_runtime_config(data: dict[str, Any]) -> RuntimeConfig:
         ),
         deployment=_parse_deployment(data.get("deployment")),
         scheduling=parse_scheduling(data.get("scheduling")),
-        budgets=parse_budgets(data.get("budgets")),
+        budgets=parse_budgets(data.get("budgets"), data.get("compute_pricing")),
     )
     config.validate()
     config._last_known_good = copy.deepcopy(data)
@@ -825,7 +900,7 @@ def parse_scheduling(raw: Any) -> SchedulingConfig:
     )
 
 
-def parse_budgets(raw: Any) -> BudgetsConfig:
+def parse_budgets(raw: Any, compute_pricing: Any = None, environ: Any = None) -> BudgetsConfig:
     raw = raw if isinstance(raw, dict) else {}
     defaults = BudgetsConfig()
 
@@ -855,6 +930,7 @@ def parse_budgets(raw: Any) -> BudgetsConfig:
         improvement_monthly_usd=amount(
             raw.get("improvement_monthly_usd", defaults.improvement_monthly_usd), "improvement_monthly_usd"
         ),
+        compute=parse_compute_pricing(compute_pricing, environ),
     )
 
 

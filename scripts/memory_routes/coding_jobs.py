@@ -16,6 +16,7 @@ import time
 import uuid
 from typing import Any
 
+from memory_routes import compute_cost as compute
 from memory_routes import pause as pause_routes
 
 ACTIVE = ("queued", "starting", "running")
@@ -91,8 +92,11 @@ def _public(row: dict[str, Any], *, spec: bool = False) -> dict[str, Any]:
         "runner_ref", "attempt", "heartbeat_at", "last_output", "result", "error",
         "created_at", "claimed_at", "started_at", "finished_at", "consumed_at",
         "worker_cpu", "worker_memory_mb", "progress", "held_reason", "budget_note",
+        "compute", "compute_cost_usd",
     )
     job = {key: row.get(key) for key in keys}
+    if job.get("compute_cost_usd") is not None:
+        job["compute_cost_usd"] = float(job["compute_cost_usd"])
     row_spec = row.get("spec") if isinstance(row.get("spec"), dict) else {}
     if row_spec.get("model"):
         job["model"] = str(row_spec["model"])
@@ -671,6 +675,7 @@ def complete_coding_job(conn, job_id: str, body: dict[str, Any]) -> dict[str, An
         )
         refs = _record_refs(cur, row, result)
         usage_rows = _record_usage(cur, row, result)
+        row = _record_compute(cur, row)
         resumed = _resume_task(cur, row.get("task_id"), jid, "coding-worker")
     conn.commit()
     return {**_public(row), "task_resumed": resumed, "refs_recorded": refs, "usage_recorded": usage_rows}
@@ -719,6 +724,48 @@ def _record_usage(cur, row: dict[str, Any], result: dict[str, Any]) -> int:
     return written
 
 
+def _record_compute(cur, row: dict[str, Any]) -> dict[str, Any]:
+    """Record the finished job's worker cost (``compute_cost``) and the team and program it counts toward.
+
+    The program and team resolve as for its ``llm_usage`` rows. A job that never started costs 0.
+    Never fails the completion: on any error the job keeps no compute cost.
+    """
+    if not row:
+        return row
+    try:
+        cur.execute("SAVEPOINT compute_cost")
+        tenant = str(row.get("tenant_id") or "default")
+        cur.execute("SELECT * FROM budget_settings WHERE tenant_id = %s", (tenant,))
+        pricing = compute.pricing_from_settings(cur.fetchone())
+        sizing = {**_project_sizing(cur, [row]).get((row.get("tenant_id"), row.get("project_id")), {}), **_spec_sizing(row)}
+        result = row.get("result") if isinstance(row.get("result"), dict) else {}
+        detail = compute.compute_cost({**row, **sizing, "result": result}, pricing, os.environ)
+        task_id = str(row.get("task_id") or "") or None
+        workflow_id = str(row.get("workflow_id") or "") or None
+        program_id = str(row.get("program_id") or _spec_of(row).get("program_id") or "") or None
+        cur.execute(
+            """
+            UPDATE coding_jobs
+               SET compute_cost_usd = %s, compute = %s::jsonb,
+                   compute_team_id = (SELECT team_id::text FROM workflow_tasks WHERE id = %s::uuid),
+                   compute_program_id = COALESCE(%s::text, workflow_program_id(%s::uuid)::text)
+             WHERE id = %s
+            RETURNING *
+            """,
+            (detail["cost_usd"], json.dumps(detail), task_id, program_id, workflow_id, str(row["id"])),
+        )
+        updated = cur.fetchone()
+        cur.execute("RELEASE SAVEPOINT compute_cost")
+        return updated or row
+    except Exception as exc:  # noqa: BLE001 - the job's outcome matters more than its cost
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT compute_cost")
+        except Exception:  # noqa: BLE001
+            pass
+        print(json.dumps({"event": "coding_job_compute_cost_failed", "job_id": str(row.get("id")), "error": str(exc)[:300]}), flush=True)
+        return row
+
+
 def _mark_lost(cur, row: dict[str, Any], reason: str, actor: str) -> dict[str, Any]:
     jid = str(row["id"])
     cur.execute(
@@ -728,7 +775,7 @@ def _mark_lost(cur, row: dict[str, Any], reason: str, actor: str) -> dict[str, A
         """,
         (reason, json.dumps({"ok": False, "error": f"coding job lost: {reason}"}), jid),
     )
-    lost = cur.fetchone()
+    lost = _record_compute(cur, cur.fetchone())
     _audit(cur, "coding_job_lost", f"Coding job lost: {reason}", {"job_id": jid, "workflow_id": str(row.get("workflow_id") or ""), "reason": reason}, actor)
     _resume_task(cur, row.get("task_id"), jid, actor)
     return _public(lost)
@@ -807,7 +854,7 @@ def cancel_coding_jobs(conn, body: dict[str, Any]) -> dict[str, Any]:
             """,
             (reason, list(ACTIVE), job_ids, workflow_ids),
         )
-        rows = list(cur.fetchall())
+        rows = [_record_compute(cur, row) for row in list(cur.fetchall())]
         for row in rows:
             _audit(cur, "coding_job_cancelled", f"Coding job cancelled: {reason}", {"job_id": str(row["id"]), "workflow_id": str(row.get("workflow_id") or "")}, actor)
     conn.commit()

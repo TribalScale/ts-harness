@@ -2,7 +2,9 @@
 
 The effective budget and the spend come from the SQL functions in migration
 041 (``team_monthly_budget``, ``team_month_spend``) so the claim function, the
-LLM proxy and these routes agree on the numbers.
+LLM proxy and these routes agree on the numbers. Since migration 060 spend also
+counts coding workers' compute cost unless ``compute_in_budgets`` is off; the
+listings carry the model and compute parts separately.
 """
 
 from __future__ import annotations
@@ -11,6 +13,8 @@ import json
 import uuid
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from memory_routes import compute_cost as compute
 
 SCOPES = ("month", "permanent")
 HELD_REASON = "team budget reached"
@@ -50,13 +54,16 @@ def put_budget_settings(conn, body: dict[str, Any]) -> dict[str, Any]:
     action = str(body.get("program_action") or "downgrade").strip().lower()
     if action not in PROGRAM_ACTIONS:
         raise ValueError(f"program_action must be one of {', '.join(PROGRAM_ACTIONS)}")
+    pricing = _compute_pricing(body.get("compute_pricing"))
     with conn.cursor() as cur:
         cur.execute(
             """
             INSERT INTO budget_settings (tenant_id, currency, default_team_monthly, warn_at_percent,
                                          manager_max_monthly, team_amounts, program_default_usd,
-                                         program_action, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, now())
+                                         program_action, compute_price_vcpu_hour, compute_price_gb_hour,
+                                         compute_local_price_vcpu_hour, compute_local_price_gb_hour,
+                                         compute_in_budgets, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, now())
             ON CONFLICT (tenant_id) DO UPDATE
                SET currency = EXCLUDED.currency,
                    default_team_monthly = EXCLUDED.default_team_monthly,
@@ -65,6 +72,11 @@ def put_budget_settings(conn, body: dict[str, Any]) -> dict[str, Any]:
                    team_amounts = EXCLUDED.team_amounts,
                    program_default_usd = EXCLUDED.program_default_usd,
                    program_action = EXCLUDED.program_action,
+                   compute_price_vcpu_hour = EXCLUDED.compute_price_vcpu_hour,
+                   compute_price_gb_hour = EXCLUDED.compute_price_gb_hour,
+                   compute_local_price_vcpu_hour = EXCLUDED.compute_local_price_vcpu_hour,
+                   compute_local_price_gb_hour = EXCLUDED.compute_local_price_gb_hour,
+                   compute_in_budgets = EXCLUDED.compute_in_budgets,
                    updated_at = now()
             RETURNING *
             """,
@@ -77,6 +89,11 @@ def put_budget_settings(conn, body: dict[str, Any]) -> dict[str, Any]:
                 json.dumps(amounts),
                 _amount(body.get("program_default_usd") or 0, "program_default_usd"),
                 action,
+                pricing["vcpu_hour"],
+                pricing["gb_hour"],
+                pricing["local_vcpu_hour"],
+                pricing["local_gb_hour"],
+                pricing["include_in_budgets"],
             ),
         )
         row = cur.fetchone()
@@ -84,9 +101,29 @@ def put_budget_settings(conn, body: dict[str, Any]) -> dict[str, Any]:
     return _settings(row, tenant)
 
 
+def _price(value: Any, field: str) -> Decimal:
+    try:
+        price = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"compute_pricing.{field} must be a number") from exc
+    if not price.is_finite() or price < 0:
+        raise ValueError(f"compute_pricing.{field} must be zero or more")
+    return price.quantize(Decimal("0.000001"))
+
+
+def _compute_pricing(raw: Any) -> dict[str, Any]:
+    """Compute prices to store; anything left out keeps the defaults (Fargate list prices, local 0)."""
+    raw = raw if isinstance(raw, dict) else {}
+    defaults = compute.pricing_from_settings(None)
+    prices = {key: _price(raw.get(key, defaults[key]), key) for key in ("vcpu_hour", "gb_hour", "local_vcpu_hour", "local_gb_hour")}
+    include = raw.get("include_in_budgets", True)
+    return {**prices, "include_in_budgets": include if isinstance(include, bool) else str(include).lower() not in {"0", "false", "no", "off"}}
+
+
 def _settings(row: dict[str, Any] | None, tenant: str) -> dict[str, Any]:
     row = row or {}
     return {
+        "compute_pricing": compute.pricing_from_settings(row),
         "tenant_id": tenant,
         "currency": row.get("currency") or "USD",
         "default_team_monthly": float(row.get("default_team_monthly") or 5000),
@@ -110,6 +147,7 @@ def list_team_budgets(conn, params: dict[str, Any]) -> dict[str, Any]:
             SELECT tm.id::text AS id, tm.slug, tm.display_name,
                    team_monthly_budget(tm.tenant_id, tm.id::text, %(month)s) AS budget_usd,
                    team_month_spend(tm.tenant_id, tm.id::text, %(month)s) AS spent_usd,
+                   team_month_compute_spend(tm.tenant_id, tm.id::text, %(month)s) AS compute_usd,
                    (SELECT count(*) FROM workflow_tasks t
                      WHERE t.team_id = tm.id AND t.status = 'pending' AND t.held_reason = %(held)s) AS held_tasks
               FROM teams tm
@@ -142,11 +180,15 @@ def list_team_budgets(conn, params: dict[str, Any]) -> dict[str, Any]:
     rows = []
     for team in teams:
         budget, spent = float(team["budget_usd"]), float(team["spent_usd"])
+        compute_usd = float(team.pop("compute_usd") or 0)
+        model_usd = spent - compute_usd if settings["compute_pricing"]["include_in_budgets"] else spent
         rows.append(
             {
                 **team,
                 "budget_usd": budget,
                 "spent_usd": round(spent, 2),
+                "model_spent_usd": round(model_usd, 2),
+                "compute_spent_usd": round(compute_usd, 2),
                 "percent": round(spent * 100 / budget, 1) if budget else (100.0 if spent else 0.0),
                 "status": _status(spent, budget, settings["warn_at_percent"]),
                 "held_tasks": int(team["held_tasks"]),
@@ -287,8 +329,15 @@ _PROGRAM_SQL = """
            p.status AS program_status, p.source_channel, p.budget_usd AS own_budget,
            p.budget_set_by, p.budget_set_at,
            program_budget(p.id) AS budget_usd, program_spend(p.id) AS spent_usd,
+           (SELECT COALESCE(sum(u.cost_usd), 0) FROM llm_usage u WHERE u.program_id = p.id::text) AS model_usd,
+           program_compute_spend(p.id) AS compute_usd,
+           COALESCE(s.compute_in_budgets, true) AS compute_in_budgets,
            (SELECT COALESCE(sum(u.cost_usd), 0) FROM llm_usage u
-             WHERE u.program_id = p.id::text AND u.ts >= date_trunc('month', now())) AS spent_month_usd,
+             WHERE u.program_id = p.id::text AND u.ts >= date_trunc('month', now()))
+           + CASE WHEN COALESCE(s.compute_in_budgets, true) THEN
+               (SELECT COALESCE(sum(j.compute_cost_usd), 0) FROM coding_jobs j
+                 WHERE j.compute_program_id = p.id::text AND j.finished_at >= date_trunc('month', now()))
+             ELSE 0 END AS spent_month_usd,
            COALESCE(s.warn_at_percent, 80) AS warn_at_percent,
            COALESCE(s.program_action, 'downgrade') AS action,
            COALESCE(s.currency, 'USD') AS currency,
@@ -318,6 +367,10 @@ def _program_status(row: dict[str, Any]) -> dict[str, Any]:
         "source": "program" if own is not None else ("default" if budget > 0 else "none"),
         "spent_usd": round(spent, 2),
         "spent_month_usd": round(float(row["spent_month_usd"] or 0), 2),
+        # The parts behind spent_usd: model tokens and coding workers' compute (an estimate).
+        "model_spent_usd": round(float(row.get("model_usd") or 0), 2),
+        "compute_spent_usd": round(float(row.get("compute_usd") or 0), 2),
+        "compute_in_budgets": bool(row.get("compute_in_budgets", True)),
         "percent": round(spent * 100 / budget, 1) if budget > 0 else None,
         "status": _status(spent, budget, int(row["warn_at_percent"])) if budget > 0 else "none",
         "action": row["action"],

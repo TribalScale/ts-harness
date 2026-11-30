@@ -597,6 +597,18 @@ def _manifest_steps(repo_dir: Path, test_env: TestEnvironment) -> list[tuple[lis
     return steps
 
 
+def install_command_labels(repo_dir: Path) -> list[str]:
+    """The commands that install the repo's declared dependencies, as a person would type them."""
+    labels: list[str] = []
+    for _, command in _manifest_steps(Path(repo_dir), TestEnvironment(python="python")):
+        if command and command[0].endswith("/playwright"):
+            command = ["npx", "playwright", *command[1:]]
+        label = " ".join(command)
+        if label not in labels:
+            labels.append(label)
+    return labels
+
+
 def _digest(repo_dir: Path, manifests: list[str]) -> str:
     sha = hashlib.sha256()
     for name in manifests:

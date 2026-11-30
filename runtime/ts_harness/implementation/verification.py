@@ -93,6 +93,8 @@ class VerifyResult:
     test_workers: int | None = None
     # Tests that already fail on the base branch (implementation/baseline.py), as given to this run.
     known_failures: list[dict[str, Any]] = field(default_factory=list)
+    # How the repo's dependencies install, as a person types it (the Inbox's "Take over locally").
+    install_commands: list[str] = field(default_factory=list)
 
 
 _EVIDENCE_TAIL = 700
@@ -212,6 +214,8 @@ def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
         extra["known_failures"] = [
             {k: str(v)[:300] if k == "excerpt" else v for k, v in item.items()} for item in verify.known_failures[:40]
         ]
+    if verify.install_commands:
+        extra["install_commands"] = list(verify.install_commands)
     return {
         **extra,
         "result": "passed" if verify.ok else "failed",
@@ -1042,7 +1046,18 @@ def verify_implementation(
         recheck=_plan_record(targeted),
         test_workers=workers,
         known_failures=[item for item in known_failures or [] if isinstance(item, dict) and item.get("id")],
+        install_commands=_install_commands(repo_dir),
     )
+
+
+def _install_commands(repo_dir: Path) -> list[str]:
+    """The repo's install commands as detected from its manifests (never fails verification)."""
+    try:
+        from ts_harness.implementation.test_env import install_command_labels
+
+        return install_command_labels(Path(repo_dir))
+    except Exception:  # noqa: BLE001 - a convenience for people taking over
+        return []
 
 
 def _plan_record(targeted: Any) -> dict[str, Any]:
