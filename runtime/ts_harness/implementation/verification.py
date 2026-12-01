@@ -91,6 +91,8 @@ class VerifyResult:
     recheck: dict[str, Any] = field(default_factory=dict)
     # Workers the test runs were told to use (None: not told, TS_HARNESS_TEST_WORKERS=off).
     test_workers: int | None = None
+    # Tests that already fail on the base branch (implementation/baseline.py), as given to this run.
+    known_failures: list[dict[str, Any]] = field(default_factory=list)
     # How the repo's dependencies install, as a person types it (the Inbox's "Take over locally").
     install_commands: list[str] = field(default_factory=list)
 
@@ -101,13 +103,104 @@ _EVIDENCE_TAIL = 700
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-def _check_record(label: str, command: list[str], result: subprocess.CompletedProcess) -> dict[str, Any]:
+def _check_record(
+    label: str, command: list[str], result: subprocess.CompletedProcess, *, tests: bool = False, full: bool | None = None
+) -> dict[str, Any]:
+    """One check as evidence. ``tests``: read failing, flaky and slowest tests from the whole output
+    (test_report); ``full``: the check ran the whole suite, not a narrowed part (the suite-growth digest)."""
     output = _ANSI.sub("", "\n".join(part for part in (result.stdout, result.stderr) if part)).strip()
     record = {"check": label, "command": " ".join(command), "exit_code": result.returncode, "output_tail": output[-_EVIDENCE_TAIL:]}
     seconds = getattr(result, "seconds", None)
     if isinstance(seconds, (int, float)):
         record["seconds"] = round(float(seconds), 1)
+    if full is not None:
+        record["full"] = bool(full)
+    if tests:
+        from ts_harness.implementation import test_report
+
+        try:
+            record.update(test_report.summarize(output))
+        except Exception:  # noqa: BLE001 - parsing is best effort
+            pass
     return record
+
+
+def rerun_flaky(previous: Any, current: Any, fix_changed: list[str] | None) -> list[dict[str, Any]]:
+    """Tests that failed in ``previous`` and passed in ``current`` when the fix pass between them changed
+    no file: the same code failed and then passed, so the test is flaky."""
+    if fix_changed is None or fix_changed:
+        return []
+    failed_before = [
+        (str(c.get("check")), str(t))
+        for c in getattr(previous, "checks", None) or []
+        if c.get("exit_code") not in (0, None) for t in c.get("failed_tests") or []
+    ]
+    ran_now = {str(c.get("check")): c for c in getattr(current, "checks", None) or [] if not c.get("kept") and not c.get("skipped")}
+    out: list[dict[str, Any]] = []
+    for check, test in failed_before:
+        record = ran_now.get(check)
+        if record is None or "exit_code" not in record:
+            continue
+        now_failed = [str(t) for t in record.get("failed_tests") or []]
+        if test not in now_failed and (record.get("exit_code") == 0 or now_failed):
+            out.append({"id": test, "check": check, "reason": "failed, then passed on a re-run after a fix pass that changed no files"})
+    return out
+
+
+def known_failure_ids(known_failures: list[dict[str, Any]] | None) -> set[str]:
+    return {str(item.get("id")) for item in known_failures or [] if isinstance(item, dict) and item.get("id")}
+
+
+def only_known_failures(record: dict[str, Any], known: set[str]) -> list[str]:
+    """The failing tests of ``record`` when every one of them already fails on the base branch, else [].
+
+    A check whose failing tests cannot be read, or with one test failing that the base passes, is
+    the change's failure as before.
+    """
+    failed = [str(item) for item in record.get("failed_tests") or []]
+    if failed and known and all(item in known for item in failed):
+        return failed
+    return []
+
+
+_TEST_CHECK_REASONS = {"unit": "unit_tests_failed", "bdd": "bdd_tests_failed", "integration": "integration_tests_failed"}
+
+
+def reclassify_known(verify: "VerifyResult", known_failures: list[dict[str, Any]]) -> "VerifyResult":
+    """``verify`` after the base-branch check: each failed test check whose failing tests all fail on
+    the base too becomes ``known_failure`` and stops counting (implementation/baseline.py)."""
+    import copy
+    import dataclasses
+
+    known = known_failure_ids(known_failures)
+    checks = copy.deepcopy(list(verify.checks))
+    warnings = list(verify.warnings)
+    for check in checks:
+        if check.get("check") in _TEST_CHECK_REASONS and check.get("exit_code") not in (0, None) and not check.get("result"):
+            hit = only_known_failures(check, known)
+            if hit:
+                _mark_known(check, hit, warnings)
+    still_failing = {
+        str(c.get("check")) for c in checks
+        if c.get("exit_code") not in (0, None) and not c.get("result") and not c.get("kept")
+    }
+    cleared = {reason for label, reason in _TEST_CHECK_REASONS.items() if label not in still_failing}
+    reasons = [r for r in verify.reasons if r not in cleared]
+    failures = {k: v for k, v in verify.test_failures.items() if _TEST_CHECK_REASONS.get(k) not in cleared}
+    ok = not reasons
+    return dataclasses.replace(
+        verify, ok=ok, reasons=reasons, checks=checks, warnings=warnings, test_failures=failures,
+        summary="verification passed" if ok else "verification failed: " + ", ".join(reasons),
+        known_failures=[k for k in known_failures if isinstance(k, dict) and k.get("id")],
+    )
+
+
+def _mark_known(record: dict[str, Any], hit: list[str], warnings: list[str]) -> None:
+    record["result"] = "known_failure"
+    warnings.append(
+        f"{record.get('check')}: fails only on tests that already fail on the base branch "
+        f"({', '.join(hit[:5])}{' and more' if len(hit) > 5 else ''}); not counted against this change"
+    )
 
 
 def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
@@ -117,6 +210,10 @@ def verification_evidence(verify: "VerifyResult") -> dict[str, Any]:
         extra["targeted"] = dict(verify.recheck)
     if verify.test_workers:
         extra["test_workers"] = verify.test_workers
+    if verify.known_failures:
+        extra["known_failures"] = [
+            {k: str(v)[:300] if k == "excerpt" else v for k, v in item.items()} for item in verify.known_failures[:40]
+        ]
     if verify.install_commands:
         extra["install_commands"] = list(verify.install_commands)
     return {
@@ -141,7 +238,8 @@ def _check_lines(checks: list[dict[str, Any]]) -> list[str]:
         if check.get("skipped"):
             lines.append(f"- {check.get('check')}: not re-run ({check.get('skipped')})")
             continue
-        lines.append(f"- {check.get('check')}: `{check.get('command')}` exit {check.get('exit_code')}")
+        known = " (known failure: only tests that already fail on the base branch)" if check.get("result") == "known_failure" else ""
+        lines.append(f"- {check.get('check')}: `{check.get('command')}` exit {check.get('exit_code')}{known}")
         tail = str(check.get("output_tail") or "").strip()
         if tail:
             lines.append("  output (end): " + tail.replace("\n", "\n  "))
@@ -219,9 +317,27 @@ def verification_summary(evidence: dict[str, Any] | None) -> str:
         for capture in captures:
             if capture.get("status") != "captured":
                 lines.append(f"- {capture.get('id')}: {capture.get('status')} ({capture.get('note') or 'no detail'})")
+    lines.extend(known_failure_lines(evidence.get("known_failures")))
     for warning in evidence.get("warnings") or []:
         lines.append(f"Note: {warning}")
     return "\n".join(lines)
+
+
+def known_failure_lines(known: Any) -> list[str]:
+    """The base branch's known failures, as review, QA and the PR body read them."""
+    items = [item for item in known or [] if isinstance(item, dict) and item.get("id")]
+    if not items:
+        return []
+    first = items[0]
+    where = f" ({str(first.get('base_sha') or '')[:10]}, {first.get('date')})" if first.get("base_sha") else ""
+    lines = [
+        f"Known failures on the base branch{where}: these tests fail there before this change. They are not "
+        "defects of this ticket, and a change that fixes one (a base-branch fix) is not out of scope:"
+    ]
+    lines += [f"- [{item.get('check')}] {item['id']}" for item in items[:20]]
+    if len(items) > 20:
+        lines.append(f"- and {len(items) - 20} more")
+    return lines
 
 
 def looks_behavioral(work_order_body: str) -> bool:
@@ -387,6 +503,18 @@ def extra_file_reasons(repo_dir: Path) -> dict[str, str]:
         if isinstance(item, dict) and str(item.get("path") or "").strip() and str(item.get("reason") or "").strip():
             out[str(item["path"]).strip().lstrip("./")] = " ".join(str(item["reason"]).split())[:300]
     return out
+
+
+def base_branch_fixes(repo_dir: Path) -> list[dict[str, str]]:
+    """Files the agent changed to fix a test the base branch already fails: the entries of
+    ``.ts-harness/extra-files.json`` whose reason starts with ``base-branch fix:`` (baseline.BASE_FIX_PREFIX)."""
+    from ts_harness.implementation.baseline import BASE_FIX_PREFIX
+
+    return [
+        {"path": path, "reason": reason}
+        for path, reason in extra_file_reasons(repo_dir).items()
+        if reason.lower().startswith(BASE_FIX_PREFIX)
+    ][:20]
 
 
 def already_current_files(repo_dir: Path) -> dict[str, str]:
@@ -568,6 +696,7 @@ def verify_implementation(
     integration_runner=run_integration,
     quick: bool = False,
     targeted: Any = None,
+    known_failures: list[dict[str, Any]] | None = None,
 ) -> VerifyResult:
     """Run the repository's checks on the change.
 
@@ -597,6 +726,8 @@ def verify_implementation(
     python = test_env.python if test_env is not None else "python3"
     env = test_env.merged_env() if test_env is not None else None
     test_failures: dict[str, Any] = {}
+    # A check failing only on tests that already fail on the base branch is not this change's failure.
+    known = known_failure_ids(known_failures)
     workers = test_workers(env if env is not None else os.environ)
     if workers and env is not None:
         # A Playwright config can read it (templates/react-web does) when the command cannot be told.
@@ -697,8 +828,12 @@ def verify_implementation(
             unit_result = _run_command(runner, unit_command, repo_dir, env=env)
             unit_ran = True
             logs.append(_format_command_log("unit", unit_command, unit_result))
-            checks.append(_check_record("unit", unit_command, unit_result))
-            if unit_result.returncode != 0:
+            unit_record = _check_record("unit", unit_command, unit_result, tests=True, full=related is None)
+            checks.append(unit_record)
+            unit_known = only_known_failures(unit_record, known) if unit_result.returncode != 0 else []
+            if unit_known:
+                _mark_known(unit_record, unit_known, warnings)
+            elif unit_result.returncode != 0:
                 failed_logs.add(len(logs) - 1)
                 reasons.append("unit_tests_failed")
                 test_failures["unit"] = {
@@ -735,11 +870,13 @@ def verify_implementation(
                                "skipped": "passed before the fix, which changed no feature or step file"})
             else:
                 run_command = list(bdd_command)
+                bdd_full = True
                 if targeted is not None and targeted.bdd in {"last_failed", "files"} and not bdd_in_unit:
                     args = ["--last-failed"] if targeted.bdd == "last_failed" else list(targeted.bdd_files)
                     narrowed = append_tool_args(repo_dir, bdd_command, "playwright", args)
                     if narrowed is not None:
                         run_command = narrowed
+                        bdd_full = False
                         warnings.append("targeted re-check: host re-ran only the failed BDD scenarios; CI runs the full suite")
                     else:
                         warnings.append("targeted re-check: the BDD run could not be narrowed, the whole suite ran")
@@ -748,10 +885,14 @@ def verify_implementation(
                 started = rc.now()
                 bdd_result = _run_command(runner, run_command, repo_dir, env=env)
                 logs.append(_format_command_log("bdd", run_command, bdd_result))
-                checks.append(_check_record("bdd", run_command, bdd_result))
-                if bdd_result.returncode == 0:
+                bdd_record = _check_record("bdd", run_command, bdd_result, tests=True, full=bdd_full)
+                checks.append(bdd_record)
+                bdd_known = only_known_failures(bdd_record, known) if bdd_result.returncode != 0 else []
+                if bdd_known:
+                    _mark_known(bdd_record, bdd_known, warnings)
+                if bdd_result.returncode == 0 or bdd_known:
                     bdd_passed_command = list(bdd_command)
-                if bdd_result.returncode != 0:
+                if bdd_result.returncode != 0 and not bdd_known:
                     failed_logs.add(len(logs) - 1)
                     reasons.append("bdd_tests_failed")
                     output = "\n".join(p for p in (bdd_result.stdout, bdd_result.stderr) if p)
@@ -808,8 +949,12 @@ def verify_implementation(
                 screenshots = [screenshot_name(path) for path in screenshot_files(Path(plan.evidence_dir))]
             label = "integration" if plan.blocking else "integration (advisory)"
             logs.append(_format_command_log(label, command, result))
-            checks.append(_check_record(label, command, result))
-            if result.returncode != 0:
+            integration_record = _check_record(label, command, result, tests=True, full=True)
+            checks.append(integration_record)
+            integration_known = only_known_failures(integration_record, known) if result.returncode != 0 else []
+            if integration_known:
+                _mark_known(integration_record, integration_known, warnings)
+            elif result.returncode != 0:
                 failed_logs.add(len(logs) - 1)
                 if plan.blocking:
                     reasons.append("integration_tests_failed")
@@ -900,6 +1045,7 @@ def verify_implementation(
         test_failures=test_failures,
         recheck=_plan_record(targeted),
         test_workers=workers,
+        known_failures=[item for item in known_failures or [] if isinstance(item, dict) and item.get("id")],
         install_commands=_install_commands(repo_dir),
     )
 
@@ -958,6 +1104,16 @@ def build_verification_fix_prompt(
             else "the host runs all of them again right after you."
         ),
     ]
+    if verify.known_failures:
+        from ts_harness.implementation.baseline import BASE_FIX_PREFIX
+
+        lines.append(
+            "These tests already fail on the base branch, before this change: "
+            + ", ".join(str(item.get("id")) for item in verify.known_failures[:15])
+            + ". They are not counted against this change: fix the other failures. Change them only when the work "
+            "order asks, or when one blocks this work order's own checks: then make the minimal fix and list each "
+            f'file it changes in {EXTRA_FILES_FILE} with a reason starting "{BASE_FIX_PREFIX}".'
+        )
     if reverted_paths:
         lines.append(
             "These files are protected (CI workflows, code owners) and the work order is not about them, "

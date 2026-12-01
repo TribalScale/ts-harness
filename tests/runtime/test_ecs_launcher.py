@@ -32,7 +32,8 @@ class EcsLauncherTests(unittest.TestCase):
         self.stub.activate()
         self.addCleanup(self.stub.deactivate)
         self.sleeps: list[float] = []
-        self.launcher = EcsLauncher(CONFIG, client=self.client, sleep=self.sleeps.append)
+        # No instance env: the worker settings the launcher forwards (conftest sets some) stay out.
+        self.launcher = EcsLauncher(CONFIG, client=self.client, sleep=self.sleeps.append, environ={})
 
     def test_start_runs_one_private_task_with_job_overrides(self):
         expected = {

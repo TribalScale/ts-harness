@@ -299,8 +299,18 @@ def build_review_prompt(
     human_change_requests: list[str] | None = None,
     rubric: str | None = None,
     inputs: dict[str, Any] | None = None,
+    known_failures: list[dict[str, Any]] | None = None,
 ) -> str:
     extra: list[str] = []
+    if known_failures:
+        from ts_harness.implementation.verification import known_failure_lines
+
+        extra.append(
+            "\n" + "\n".join(known_failure_lines(known_failures))
+            + "\nA change to a fixture or test that fixes one of these is a base-branch fix, not out of scope "
+            "(the agent lists it in .ts-harness/extra-files.json with a reason starting \"base-branch fix:\"); "
+            "do not ask to revert it, and do not report the failing tests as this change's defects."
+        )
     if inputs:
         text = _gate_inputs_text(inputs)
         if text:

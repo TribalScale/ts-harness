@@ -62,4 +62,6 @@ def handle_run_coding_backend(args: dict[str, Any], ctx: ToolPolicyContext) -> d
         )
     except CodingRequestError as exc:
         return {"ok": False, "error": str(exc), **exc.extra}
-    return run_coding_request(spec)
+    from ts_harness.implementation.test_health import with_test_baseline
+
+    return run_coding_request(with_test_baseline(spec))

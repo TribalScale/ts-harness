@@ -594,6 +594,9 @@ INSTANCE_ENV_KEYS=(
     TS_HARNESS_PRE_PUSH_REVIEW_MODEL
     # Install default coding worker size: standard, large or xlarge (blank: 2 CPUs / 2 GB locally).
     CODING_WORKER_SIZE
+    # Re-running a coding run's failing tests on the base branch (off: never) and its time cap in seconds.
+    TS_HARNESS_TEST_BASELINE
+    TS_HARNESS_TEST_BASELINE_TIMEOUT
     # Most memory an out-of-memory retry may ask for (blank: 6g).
     CODING_WORKER_MAX_MEMORY
     TS_HARNESS_INTAKE_BUCKET
@@ -974,6 +977,8 @@ run_docker_compose_as_admin() {
         TS_HARNESS_INTAKE_MAX_TOTAL_CHARS="${TS_HARNESS_INTAKE_MAX_TOTAL_CHARS:-}"
         TS_HARNESS_PRE_PUSH_REVIEW_MODEL="${TS_HARNESS_PRE_PUSH_REVIEW_MODEL:-}"
         CODING_WORKER_SIZE="${CODING_WORKER_SIZE:-}"
+        TS_HARNESS_TEST_BASELINE="${TS_HARNESS_TEST_BASELINE:-}"
+        TS_HARNESS_TEST_BASELINE_TIMEOUT="${TS_HARNESS_TEST_BASELINE_TIMEOUT:-}"
         CODING_WORKER_MAX_MEMORY="${CODING_WORKER_MAX_MEMORY:-}"
         TS_HARNESS_STATE_VOLUME_MODE="${TS_HARNESS_STATE_VOLUME_MODE:-rw}"
         TS_HARNESS_OBJECT_VOLUME_MODE="${TS_HARNESS_OBJECT_VOLUME_MODE:-rw}"

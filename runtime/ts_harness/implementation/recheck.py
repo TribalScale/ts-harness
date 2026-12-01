@@ -161,11 +161,13 @@ class RecheckPlan:
 
 
 def _record(checks: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
-    """The last ``label`` check; one a targeted re-check kept (passed before its fix) counts as passed."""
+    """The last ``label`` check; one a targeted re-check kept (passed before its fix), or one that failed
+    only on tests the base branch already fails (``known_failure``), counts as passed."""
     found = [c for c in checks if c.get("check") == label]
     if not found:
         return None
-    return {**found[-1], "exit_code": 0} if found[-1].get("kept") else found[-1]
+    passed = found[-1].get("kept") or found[-1].get("result") == "known_failure"
+    return {**found[-1], "exit_code": 0} if passed else found[-1]
 
 
 def plan_recheck(repo_dir: Path, previous: Any, fix_changed: list[str], *, fix_pass: int) -> RecheckPlan | None:

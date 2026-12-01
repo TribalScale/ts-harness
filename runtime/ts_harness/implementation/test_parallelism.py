@@ -27,6 +27,8 @@ _PLAYWRIGHT_TAIL = re.compile(r"^(?:npx\s+(?:--no-install\s+)?|pnpm\s+(?:exec\s+
 _UNIT_TAIL = {
     "vitest": re.compile(r"^(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+)?vitest(?:\s+(?:run|--run))?\b[^<>`$()]*$"),
     "jest": re.compile(r"^(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+)?jest\b[^<>`$()]*$"),
+    # Feature files appended select scenarios (the base-branch check, implementation/baseline.py).
+    "cucumber-js": re.compile(r"^(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+)?cucumber-js\b[^<>`$()]*$"),
 }
 _MANAGERS = {"npm", "pnpm", "yarn"}
 

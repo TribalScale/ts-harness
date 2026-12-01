@@ -42,6 +42,9 @@ services:
       # Blank keeps 2 CPUs and 2 GB locally and the task definition's size on ECS. Explicit
       # CODING_WORKER_CPUS / CODING_WORKER_MEMORY win over it; a project's own size wins over both.
       CODING_WORKER_SIZE: ${CODING_WORKER_SIZE:-}
+      # Passed on to every worker (local and ECS): off stops re-running failing tests on the base branch.
+      TS_HARNESS_TEST_BASELINE: ${TS_HARNESS_TEST_BASELINE:-}
+      TS_HARNESS_TEST_BASELINE_TIMEOUT: ${TS_HARNESS_TEST_BASELINE_TIMEOUT:-}
       CODING_WORKER_CPUS: ${CODING_WORKER_CPUS:-}
       CODING_WORKER_MEMORY: ${CODING_WORKER_MEMORY:-}
       CODING_WORKER_CONFIG_HOST_PATH: ${TS_HARNESS_CONFIG_DIR:?set TS_HARNESS_CONFIG_DIR}/ts-harness-runtime.yaml

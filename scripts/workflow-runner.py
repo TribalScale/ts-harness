@@ -1675,6 +1675,8 @@ class WorkflowRunner:
             return
         if finished is not None:
             result = coding_job_stage.dispatch_result(finished, contract, task_input)
+            # Base-branch baseline, flaky tests, suite durations (implementation/test_health.py); never raises.
+            coding_job_stage.record_test_health(finished, task)
             job_id = result.pop("coding_job_id", "")
             log_event("coding_job_result", workflow_id=task.get("workflow_id"), task_id=task_id, job_id=job_id, status=result["status"])
             _runner_metrics.inc(f"runner_coding_jobs_{finished.get('status')}")

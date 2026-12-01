@@ -42,3 +42,11 @@ def _test_commands_as_written(monkeypatch):
     commands expect none. Tests of that behaviour set TS_HARNESS_TEST_WORKERS themselves."""
     monkeypatch.setenv("TS_HARNESS_TEST_WORKERS", "off")
     monkeypatch.delenv("CODING_WORKER_SIZE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_baseline(monkeypatch):
+    """Coding-backend tests script the exact commands a run makes; the base-branch test baseline and
+    the test-health store would add commands and runtime_kv calls. Their own tests turn them on."""
+    monkeypatch.setenv("TS_HARNESS_TEST_BASELINE", "off")
+    monkeypatch.setenv("TS_HARNESS_TEST_HEALTH", "off")

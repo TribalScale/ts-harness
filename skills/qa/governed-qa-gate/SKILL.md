@@ -7,7 +7,7 @@ allowed_agents: [qa-agent]
 disable-model-invocation: false
 always_inline: true
 approval_status: approved
-version: 1.12.0
+version: 1.13.0
 ---
 
 # Governed QA Gate
@@ -65,6 +65,15 @@ Then:
    one, and, when the work order mentions coverage, the overall line coverage
    and each changed file's: judge coverage criteria against those numbers
    (a file "not loaded by any test" is 0%).
+   `host_verify_summary` may list **known failures on the base branch**: tests
+   that already fail on the unmodified base branch before this change (the
+   harness re-ran the failing tests on the base), and a check marked `known failure` failed only
+   on those tests. A known failure is not a defect of this ticket and is not a
+   reason to fail it; a change that fixes one (listed under base-branch fixes)
+   is not out of scope. A test that fails and is not in that list is judged as
+   usual. A CI check that fails only on a known base failure is not this
+   ticket's defect either: say so in `summary` instead of listing it in
+   `defects`.
    For a frontend change, `input.screenshots` names the screenshots attached
    after the task message, from the Playwright tests the change added or
    edited: `step-N` is the page as one of the test's assertions passed, a name

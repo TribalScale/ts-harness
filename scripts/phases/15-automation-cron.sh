@@ -233,6 +233,17 @@ jobs = [
         "active_end": "23:59",
         "timezone": "UTC",
     },
+    # Weekly test suite digest per repository: full-pass duration trend, slowest tests, flaky and
+    # date-dependent tests; ops alert when a suite grows past the threshold (checked daily, runs weekly).
+    {
+        "name": "test-suite-digest",
+        "kind": "system",
+        "handler": "test_suite_digest",
+        "interval_seconds": 86400,
+        "active_start": "00:00",
+        "active_end": "23:59",
+        "timezone": "UTC",
+    },
     # Replays proposals offline, starts canaries for those that pass, applies the canary stop rule.
     {
         "name": "improvement-loop",

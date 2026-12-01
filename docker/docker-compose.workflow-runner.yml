@@ -74,6 +74,8 @@ services:
       TS_HARNESS_PRE_PUSH_REVIEW_MODEL: ${TS_HARNESS_PRE_PUSH_REVIEW_MODEL:-}
       # An out-of-memory retry doubles the memory the job ran with: the install's size when it had none.
       CODING_WORKER_SIZE: ${CODING_WORKER_SIZE:-}
+      # off: no cached base-branch results in job specs (implementation/test_health.py).
+      TS_HARNESS_TEST_BASELINE: ${TS_HARNESS_TEST_BASELINE:-}
       # ...up to this ceiling (blank: 6g). It was read here but never passed in, so only 6g applied.
       CODING_WORKER_MAX_MEMORY: ${CODING_WORKER_MAX_MEMORY:-}
       # gather_sources (runs here) describes attached images with the stage agent's model; without

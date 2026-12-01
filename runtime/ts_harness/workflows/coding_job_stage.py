@@ -60,6 +60,10 @@ def stage_spec(task: dict[str, Any], task_input: dict[str, Any], *, program_id: 
         )
         if contract:
             spec = {**spec, "api_contract": contract}
+    # The worker cannot read runtime_kv: the cached base-branch test baselines travel in the spec.
+    from ts_harness.implementation.test_health import with_test_baseline
+
+    spec = with_test_baseline(spec)
     return with_versions(with_canary(spec, task_input, tenant_id=str(task.get("tenant_id") or "").strip() or "default"),
                          task_input)
 
@@ -97,6 +101,16 @@ def with_versions(spec: dict[str, Any], task_input: dict[str, Any]) -> dict[str,
         lambda: run_versions.with_coding_spec(task_input.get(run_versions.VERSIONS_KEY), spec)
     )
     return {**spec, "versions": stamped} if stamped else spec
+
+
+def record_test_health(job: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+    """Record a finished job's base-branch baseline, flaky tests and check durations (never raises)."""
+    from ts_harness.implementation.test_health import record_run_safely
+
+    run = job.get("result") if isinstance(job.get("result"), dict) else None
+    if run is None:
+        return {"status": "skipped"}
+    return record_run_safely(run, tenant_id=str(task.get("tenant_id") or "").strip() or "default")
 
 
 def _synthetic_tool_audit(run: dict[str, Any]) -> list[dict[str, Any]]:

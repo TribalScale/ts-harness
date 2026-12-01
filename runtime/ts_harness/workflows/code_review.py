@@ -400,6 +400,50 @@ def _earlier_reviews(task: dict[str, Any], tasks: list[dict[str, Any]]) -> list[
     return found
 
 
+def base_branch_context(tasks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(known failures, base-branch fixes) from the latest coding run's verification that has them.
+
+    Known failures are tests the base branch already fails (implementation/baseline.py); a base-branch
+    fix is a file the agent changed to fix one, with its reason.
+    """
+    known: list[dict[str, Any]] = []
+    fixes: list[dict[str, Any]] = []
+    for item in sorted(tasks, key=lambda row: str(row.get("updated_at") or row.get("created_at") or "")):
+        output = item.get("output") if isinstance(item.get("output"), dict) else {}
+        verification = output.get("verification") if isinstance(output.get("verification"), dict) else {}
+        if verification.get("known_failures"):
+            known = [
+                {key: entry.get(key) for key in ("id", "check", "base_sha", "date") if entry.get(key)}
+                for entry in verification["known_failures"] if isinstance(entry, dict) and entry.get("id")
+            ][:40]
+        if verification.get("base_branch_fixes"):
+            fixes = [entry for entry in verification["base_branch_fixes"] if isinstance(entry, dict) and entry.get("path")][:20]
+    return known, fixes
+
+
+def with_base_branch_context(
+    prs: list[dict[str, Any]], findings: list[dict[str, Any]], tasks: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Each PR with the base branch's known failures and the change's base-branch fixes, for the
+    reviewer (``input.prs[].known_base_failures`` / ``base_branch_fixes``); a scope finding on a
+    base-branch fix says so instead of calling the file out of scope."""
+    known, fixes = base_branch_context(tasks)
+    if not known and not fixes:
+        return prs, findings
+    extra = {**({"known_base_failures": known} if known else {}), **({"base_branch_fixes": fixes} if fixes else {})}
+    fixed = {str(entry["path"]): str(entry.get("reason") or "") for entry in fixes}
+    updated = []
+    for finding in findings:
+        if finding.get("category") == "scope" and finding.get("file") in fixed:
+            finding = {
+                **finding,
+                "message": f"{finding['file']} is a base-branch fix ({fixed[finding['file']]}): it fixes a test that "
+                "already fails on the base branch, which is not out of scope",
+            }
+        updated.append(finding)
+    return [{**pr, **extra} for pr in prs], updated
+
+
 def review_context(
     task: dict[str, Any],
     tasks: list[dict[str, Any]],
@@ -540,6 +584,7 @@ def review_precheck(
     changed_tests = test_changes(files)
     fit_patch_budget(files)
     prs = review_context(task, tasks, prs, files, github=github)
+    prs, findings = with_base_branch_context(prs, findings, tasks)
     if over:
         raise StepBlocked(
             "diff_limit_exceeded: " + "; ".join(over),
