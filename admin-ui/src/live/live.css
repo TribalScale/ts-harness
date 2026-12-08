@@ -4,6 +4,12 @@
 .live-page {
   font-family: var(--ts-font, Inter, system-ui, sans-serif);
   color: var(--ts-ink, #1A1A1A);
+  /* Room between the page and the sidebar (the console's main area has no padding of its own). */
+  box-sizing: border-box;
+  padding: 24px 28px;
+}
+@media (max-width: 640px) {
+  .live-page { padding: 16px; }
 }
 .live-page .page-header .muted { color: var(--ts-muted, #5C5C57); }
 .live-page .muted { color: var(--ts-muted, #5C5C57); }
