@@ -273,6 +273,77 @@ class AdminBffTests(unittest.TestCase):
         self.assertEqual(meta["pr_url"], "https://github.com/org/app/pull/18")
         self.assertIn("Fix the persistence bug.", meta["feedback"])
         self.assertEqual(meta["status"], "blocked")
+        # No ticket recorded on these steps: the console falls back to the step.
+        self.assertEqual((meta["ticket_key"], meta["ticket_title"], meta["ticket_url"]), ("", "", ""))
+        self.assertEqual(meta["waiting_since"], "")
+
+    def test_stuck_ticket_carries_its_title_link_and_wait_start(self):
+        from ts_harness.workflows.engine import WorkflowEngine
+        from ts_harness.workflows.hooks import build_default_registry
+
+        stuck = {
+            "id": "deliver-2",
+            "workflow_id": "wf-t",
+            "workflow_type": "deliver_work_order",
+            "step_name": "deliver_work_order",
+            "error": "coding run failed",
+            "input": {"_awaiting_human_decision": {"reason": "failed_run", "since": "2026-12-08T09:50:00Z"}},
+            "updated_at": "2026-12-08T09:50:00Z",
+        }
+        prepare = {
+            "id": "prepare-1",
+            "step_name": "prepare_ticket",
+            "status": "succeeded",
+            "output": {
+                "summary": "PROJ-56: Move a run between days\nPR against `dev`.",
+                "work_order_id": "PROJ-56",
+                "jira_issue_key": "PROJ-56",
+                "work_order_body": "# PROJ-56 Move a run between days\n\nBody",
+            },
+        }
+        memory = mock.Mock()
+        memory.list_programs.return_value = {"programs": []}
+        memory.list_stuck_tasks.return_value = [stuck]
+        memory.list_knowledge_notes.return_value = {"notes": []}
+        memory.get_workflow.return_value = {
+            "workflow": {"id": "wf-t", "workflow_type": "deliver_work_order", "program_id": "prog-1"},
+            "tasks": [prepare, {**stuck, "status": "blocked", "input": {**stuck["input"], "work_order_id": "PROJ-56"}}],
+        }
+        engine = WorkflowEngine(client=memory, registry=build_default_registry())
+        auth = AuthContext(actor_id="ops", tenant_id="acme", roles=None)
+        with (
+            mock.patch.dict("os.environ", {"ATLASSIAN_SITE_URL": "example.atlassian.net"}),
+            mock.patch("ts_harness.gateway.admin_bff.get_approval_queue", return_value=SimpleNamespace(list_pending=lambda **_kw: [])),
+            mock.patch("ts_harness.workflows.engine.get_workflow_engine", return_value=engine),
+            mock.patch("ts_harness.skills.authoring.list_drafts", return_value=[]),
+        ):
+            result = build_inbox(SimpleNamespace(policy=SimpleNamespace()), auth, memory=memory, skills_root="skills")
+
+        [item] = [item for item in result["items"] if item["type"] == "stuck_step"]
+        meta = item["meta"]
+        self.assertEqual(item["title"], "PROJ-56 · deliver_work_order")  # unchanged
+        self.assertEqual(meta["ticket_key"], "PROJ-56")
+        self.assertEqual(meta["ticket_title"], "Move a run between days")
+        self.assertEqual(meta["ticket_url"], "https://example.atlassian.net/browse/PROJ-56")
+        self.assertEqual(meta["waiting_since"], "2026-12-08T09:50:00Z")
+        self.assertEqual(meta["reason"], "failed_run")
+
+    def test_gate_names_its_program_for_people(self):
+        meta = self._gate_inbox([{"id": "plan", "step_name": "plan_stories", "output": {}}])
+        self.assertEqual(meta["program_label"], "PRD")
+
+
+class TicketFactsTests(unittest.TestCase):
+    def test_title_from_the_summary_line_when_there_is_no_body(self):
+        from ts_harness.workflows.human_decisions import ticket_facts
+
+        tasks = [{"output": {"summary": "WO-003: Persist the empty portfolio\nmore"}}]
+        self.assertEqual(ticket_facts(tasks, "WO-003"), {"ticket_key": "", "ticket_title": "Persist the empty portfolio"})
+
+    def test_nothing_recorded_gives_empty_strings(self):
+        from ts_harness.workflows.human_decisions import ticket_facts
+
+        self.assertEqual(ticket_facts([{"output": {"summary": "Something else"}}], "WO-1"), {"ticket_key": "", "ticket_title": ""})
 
 
 class SessionMessagesTenantScopeTests(unittest.TestCase):

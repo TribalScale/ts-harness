@@ -69,9 +69,11 @@ to org**, and (admins) an exception to an org note.
 
 ## Proposals
 
-The Inbox type `knowledge_note` shows the proposal, its evidence, and the
-current note when the proposal edits or retires one. Approve, edit, or reject
-there. Approving an edit applies it only when `base_version` still matches.
+The Inbox type `knowledge_note` shows the proposal as a suggested lesson: the
+lesson text, the current note when the proposal edits or retires one, and where
+it came from (linked pull requests, program and tickets; the raw evidence and
+ids are under Details). **Use this lesson** approves it, **Edit first** opens
+it on the Memory page, and **Dismiss** rejects it. Approving an edit applies it only when `base_version` still matches.
 Approving a promotion publishes the org note and retires the project note.
 Approving a retire proposal retires the target and the proposal.
 

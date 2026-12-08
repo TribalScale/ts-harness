@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { TakeOver, TakeOverCommand } from "../api/types";
 import { Button } from "../components/Button";
+import { stripAnsi } from "../format/ansi";
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -96,7 +97,7 @@ export function TakeOverDetails({ data }: { data: TakeOver }) {
               return (
                 <li key={index}>
                   {finding.severity && <span className={`story-severity story-severity-${finding.severity}`}>{finding.severity}</span>}{" "}
-                  {where && <code className="mono">{where}</code>} {finding.message}
+                  {where && <code className="mono">{where}</code>} {stripAnsi(finding.message)}
                 </li>
               );
             })}
@@ -120,8 +121,22 @@ export function TakeOverDetails({ data }: { data: TakeOver }) {
   );
 }
 
-/** "Take over locally": loads the details on demand for a workflow (and its stuck step). */
-export function TakeOverPanel({ workflowId, taskId }: { workflowId: string; taskId?: string }) {
+/** "Take over locally": loads the details on demand for a workflow (and its stuck step). The Inbox
+ * names it "Work on this locally" and says it needs repository access; Live keeps the defaults. */
+export function TakeOverPanel({
+  workflowId,
+  taskId,
+  title = "Take over locally",
+  hint = "The branch, commands and findings to continue this by hand.",
+  note,
+}: {
+  workflowId: string;
+  taskId?: string;
+  title?: string;
+  hint?: string;
+  /** Shown under the button whatever the state, e.g. "You need access to this repository". */
+  note?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<TakeOver | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,9 +157,9 @@ export function TakeOverPanel({ workflowId, taskId }: { workflowId: string; task
   }, [workflowId, taskId]);
 
   return (
-    <section className="detail-card takeover-card" aria-label="Take over locally">
+    <section className="detail-card takeover-card" aria-label={title}>
       <div className="takeover-head">
-        <h3>Take over locally</h3>
+        <h3>{title}</h3>
         <Button
           variant="secondary"
           size="sm"
@@ -155,10 +170,11 @@ export function TakeOverPanel({ workflowId, taskId }: { workflowId: string; task
             if (next && !data) void load();
           }}
         >
-          {open ? "Hide" : "Take over locally"}
+          {open ? "Hide" : title}
         </Button>
       </div>
-      {!open && <p className="muted">The branch, commands and findings to continue this by hand.</p>}
+      {note && <p className="muted takeover-note">{note}</p>}
+      {!open && <p className="muted">{hint}</p>}
       {open && error && (
         <div className="error-banner" role="alert">
           {error}

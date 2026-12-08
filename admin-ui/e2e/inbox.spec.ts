@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { gateItem, proposalItem, stuckItem } from "./fixtures";
+import { proposalItem, stuckItem } from "./fixtures";
 import { mockApi } from "./mockApi";
 
 function row(page: import("@playwright/test").Page, title: string) {
-  return page.locator("button.row-card", { hasText: title });
+  return page.locator("button.ibx-card", { hasText: title });
 }
+
+// Cards read in plain words: a gate by what it approves, a stuck step by its step.
+const GATE = "Approve the product requirements";
+const STUCK = "Finalize code review";
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page);
@@ -12,26 +16,27 @@ test.beforeEach(async ({ page }) => {
 
 test("lists every item waiting on the operator", async ({ page }) => {
   await page.goto("/#/inbox");
-  await expect(row(page, gateItem.title)).toBeVisible();
-  await expect(row(page, stuckItem.title)).toBeVisible();
+  await expect(row(page, GATE)).toBeVisible();
+  await expect(row(page, STUCK)).toBeVisible();
   await expect(row(page, proposalItem.title)).toBeVisible();
-  await expect(row(page, stuckItem.title)).toContainText("Revision limit reached");
+  await expect(row(page, STUCK)).toContainText("Used all automatic revisions");
+  await expect(row(page, STUCK)).toContainText(String(stuckItem.meta?.work_order));
 });
 
 test("opens a gate and approves it", async ({ page }) => {
   await page.goto("/#/inbox");
-  await row(page, gateItem.title).click();
+  await row(page, GATE).click();
   await expect(page).toHaveURL(/#\/inbox\/workflow_gate\/task-gate-prd-1/);
   const actions = page.getByLabel("Item actions");
   const approve = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/admin/workflows/approve"));
   await actions.getByRole("button", { name: "Approve" }).click();
   expect((await approve).postDataJSON()).toEqual({ id: "task-gate-prd-1" });
-  await expect(row(page, gateItem.title)).toHaveCount(0);
+  await expect(row(page, GATE)).toHaveCount(0);
 });
 
 test("opens a stuck step and revises it with guidance", async ({ page }) => {
   await page.goto("/#/inbox");
-  await row(page, stuckItem.title).click();
+  await row(page, STUCK).click();
   await expect(
     page.getByText("The loan due-date calculation ignores the library's time zone.", { exact: true }),
   ).toBeVisible();
@@ -46,7 +51,7 @@ test("opens a stuck step and revises it with guidance", async ({ page }) => {
     action: "revise",
     guidance: "Use the library's configured time zone for due dates and add a DST test.",
   });
-  await expect(row(page, stuckItem.title)).toHaveCount(0);
+  await expect(row(page, STUCK)).toHaveCount(0);
 });
 
 test("cancels a chat proposal", async ({ page }) => {
