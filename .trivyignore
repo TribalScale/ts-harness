@@ -22,3 +22,32 @@ CVE-2026-97689 exp:2027-01-31
 # deserialize attacker-supplied data, which the build tools do not do. Remove this once
 # either tool bundles Guava 33.7.2 or later.
 CVE-2026-102554 exp:2027-01-31
+
+# tar 7.5.24 bundled inside npm (/opt/node/lib/node_modules/npm/node_modules/tar). These
+# 2026-12 node-tar advisories (symlink/linkpath escapes, PAX header injection, memory and
+# CPU exhaustion, hangs) are fixed only in tar 8, whose API npm cannot use yet: npm 12.2.3,
+# the latest release, still depends on tar ^7.5.22 and `npm pack` fails with tar 8. npm
+# only unpacks packages inside per-job coding workers (short-lived containers with an
+# egress allowlist); agent-runtime itself installs nothing from untrusted sources. Short
+# expiry on purpose: bump npm and remove these once it ships with tar 8.
+CVE-2026-140118 exp:2027-01-15
+CVE-2026-140119 exp:2027-01-15
+CVE-2026-140229 exp:2027-01-15
+CVE-2026-140230 exp:2027-01-15
+CVE-2026-140231 exp:2027-01-15
+CVE-2026-140234 exp:2027-01-15
+CVE-2026-140235 exp:2027-01-15
+CVE-2026-140236 exp:2027-01-15
+CVE-2026-140238 exp:2027-01-15
+CVE-2026-140239 exp:2027-01-15
+CVE-2026-140240 exp:2027-01-15
+CVE-2026-140241 exp:2027-01-15
+CVE-2026-140244 exp:2027-01-15
+CVE-2026-140245 exp:2027-01-15
+CVE-2026-140246 exp:2027-01-15
+CVE-2026-140247 exp:2027-01-15
+CVE-2026-140248 exp:2027-01-15
+CVE-2026-140249 exp:2027-01-15
+CVE-2026-140250 exp:2027-01-15
+CVE-2026-140251 exp:2027-01-15
+CVE-2026-140252 exp:2027-01-15
