@@ -1,9 +1,12 @@
 import { screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { parseHash } from "../App";
 import { jsonResponse, mockFetch, renderPage } from "../test/render";
 import { FileEventPage } from "./FileEventPage";
 import { FileFeed } from "./FileFeed";
+import { LivePage } from "./LivePage";
+
+const NOW = new Date("2026-11-27T01:08:00Z");
 
 const edited = {
   id: 7,
@@ -21,6 +24,8 @@ const edited = {
   masked: false,
   work_order_id: "PROJ-48",
   program_id: "prog-1",
+  workflow_id: "wf-48",
+  job_status: "running",
 };
 
 const bulk = {
@@ -37,6 +42,8 @@ const bulk = {
   actor: "harness",
 };
 
+afterEach(() => vi.restoreAllMocks());
+
 it("lists a run's file changes newest first, each linking to its detail", async () => {
   mockFetch((url) => {
     if (url.startsWith("/admin/coding-jobs/job-1/files")) return jsonResponse({ events: [edited, bulk], next_after: 8 });
@@ -49,22 +56,57 @@ it("lists a run's file changes newest first, each linking to its detail", async 
   const links = await within(feed).findAllByRole("link");
   expect(links[0]).toHaveAttribute("href", "#/live/files/8");
   expect(links[0]).toHaveTextContent("edited 68 files in docs");
-  expect(links[0]).toHaveTextContent("by the harness");
+  expect(links[0].closest("li")).toHaveTextContent("by the harness");
   expect(links[1]).toHaveAttribute("href", "#/live/files/7");
   expect(links[1]).toHaveTextContent("src/components/Sidebar.tsx");
-  expect(links[1]).toHaveTextContent("+34");
+  expect(links[1].closest("li")).toHaveTextContent("+34 −8");
 });
 
-it("the global feed shows the ticket of each change", async () => {
+it("the Files tab groups changes by ticket, with the ticket's title, change badges, a live indicator and relative times", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
+  const added = { ...edited, id: 9, kind: "created", path: "src/api/loans.ts", work_order_id: "PROJ-12", workflow_id: "wf-12", program_id: "prog-2", job_status: "succeeded", at: "2026-11-27T00:30:00Z", ticket_title: "Add loan reminders" };
+  const removed = { ...added, id: 6, kind: "deleted", path: "src/api/old.ts" };
+  const sidebar = { ...edited, ticket_title: "Collapse the sidebar on phones" };
   mockFetch((url) => {
-    if (url.startsWith("/admin/live/files")) return jsonResponse({ events: [edited], next_after: 7 });
-    throw new Error(`Unexpected URL ${url}`);
+    if (url.startsWith("/admin/live/files")) return jsonResponse({ events: [added, sidebar, removed], next_after: 9 });
+    return jsonResponse({});
   });
 
-  renderPage(<FileFeed all title="File changes in running tickets" />);
+  renderPage(<LivePage tab="files" onTab={vi.fn()} />);
 
-  const feed = await screen.findByRole("region", { name: "File changes in running tickets" });
-  expect(await within(feed).findByText("PROJ-48")).toBeInTheDocument();
+  const groups = await screen.findAllByTestId("file-ticket-group");
+  expect(groups).toHaveLength(2);
+  // Newest change first: PROJ-12's group leads; each group shows key and title.
+  expect(groups[0]).toHaveTextContent("PROJ-12");
+  expect(within(groups[0]).getByText("Add loan reminders")).toBeInTheDocument();
+  expect(groups[0]).toHaveTextContent("Run finished");
+  expect(groups[0]).toHaveTextContent("2 changes");
+  expect(within(groups[0]).getByText("Added")).toBeInTheDocument();
+  expect(within(groups[0]).getByText("Deleted")).toBeInTheDocument();
+  expect(groups[0]).toHaveTextContent("38 min ago");
+  expect(within(groups[0]).queryByLabelText("Run still going")).not.toBeInTheDocument();
+
+  expect(groups[1]).toHaveTextContent("PROJ-48");
+  expect(within(groups[1]).getByText("Collapse the sidebar on phones")).toBeInTheDocument();
+  expect(groups[1]).toHaveTextContent("Still running");
+  expect(within(groups[1]).getByText("Edited")).toBeInTheDocument();
+  expect(within(groups[1]).getByLabelText("Run still going")).toBeInTheDocument();
+  expect(groups[1]).toHaveTextContent("3 min ago");
+  expect(within(groups[1]).getByRole("link", { name: "src/components/Sidebar.tsx" })).toHaveAttribute("href", "#/live/files/7");
+  expect(screen.getByText(/3 changes across 2 tickets/)).toBeInTheDocument();
+});
+
+it("the Files tab shows its loading state, then an empty state that says what will appear", async () => {
+  let answer: (value: Response) => void = () => undefined;
+  mockFetch((url) => {
+    if (url.startsWith("/admin/live/files")) return new Promise<Response>((resolve) => (answer = resolve));
+    return jsonResponse({});
+  });
+  renderPage(<LivePage tab="files" onTab={vi.fn()} />);
+  expect(await screen.findByText("Loading file changes")).toBeInTheDocument();
+  answer(jsonResponse({ events: [], next_after: 0 }));
+  expect(await screen.findByText("No file changes right now")).toBeInTheDocument();
+  expect(screen.getByText(/every file it adds, edits or deletes shows up here/)).toBeInTheDocument();
 });
 
 it("a change's page shows the diff, its history in the run and checks that failed on it", async () => {
@@ -81,14 +123,15 @@ it("a change's page shows the diff, its history in the run and checks that faile
 
   renderPage(<FileEventPage eventId="7" />);
 
-  const change = await screen.findByLabelText("Change");
-  expect(within(change).getByText("+new")).toHaveClass("diff-add");
-  expect(within(change).getByText("-old")).toHaveClass("diff-del");
+  const change = await screen.findByRole("region", { name: "Change" });
+  expect(change).toHaveTextContent("+new");
+  expect(change).toHaveTextContent("-old");
   expect(screen.getByText(/shown as \*\*\*/)).toBeInTheDocument();
   expect(screen.getByText("format")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "PROJ-48" })).toHaveAttribute("href", "#/programs/prog-1");
   expect(screen.getByRole("link", { name: /pull\/3/ })).toBeInTheDocument();
-  const history = screen.getByRole("heading", { name: "This file in the run" }).closest("section") as HTMLElement;
+  expect(screen.getByRole("link", { name: /All file changes/ })).toHaveAttribute("href", "#/live/files");
+  const history = screen.getByRole("region", { name: "This file in the run" });
   expect(within(history).getAllByRole("link")).toHaveLength(2);
 });
 

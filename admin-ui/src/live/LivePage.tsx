@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import type { LiveItem, LiveResponse } from "../api/types";
 import { LoadingState } from "../components/LoadingState";
@@ -40,9 +42,9 @@ const TAB_LABELS: Record<LiveTab, string> = { now: "Now", files: "Files", histor
 
 const TAB_INTROS: Record<LiveTab, string> = {
   now: "What's being built right now, refreshed every 10 seconds.",
-  files: "Files the running tickets create, edit, rename or delete, as it happens. Open one for its change.",
+  files: "Files the running tickets add, edit, rename or delete, as it happens, grouped by ticket. Open one to see the change.",
   history: "Finished tickets and work orders: merged, accepted, stopped, cancelled or failed.",
-  metrics: "Delivery quality over a period: first-try pass rate, revisions, time to merge, review catch rate and cost.",
+  metrics: "How delivery is going over a period: tickets merged without help, passed first time, time to merge and cost.",
 };
 
 export function LivePage({
@@ -80,34 +82,34 @@ export function LivePage({
         <h2>Live</h2>
         <p className="muted">{TAB_INTROS[tab]}</p>
       </header>
-      <div className="live-tabs" role="tablist" aria-label="Live views">
+      <TabList role="tablist" aria-label="Live views" value={tab} onChange={(key) => onTab?.(key as LiveTab)} hasDivider>
         {(["now", "files", "history", "metrics"] as const).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            className={tab === key ? "live-tab live-tab-active" : "live-tab"}
-            onClick={() => onTab?.(key)}
-          >
-            {TAB_LABELS[key]}
-          </button>
+          <Tab key={key} value={key} label={TAB_LABELS[key]} panelId={`live-panel-${key}`} />
         ))}
-      </div>
-      {tab === "files" && (fileEventId ? <FileEventPage eventId={fileEventId} /> : <FileFeed all title="File changes in running tickets" />)}
-      {tab === "history" && <HistoryView />}
-      {tab === "metrics" && <MetricsView />}
-      {tab === "now" && error && <div className="error-banner" role="alert">{error}</div>}
-      {tab === "now" && data?.paused && (
-        <div className="pause-banner" role="status">
-          <strong>All coding is paused.</strong> {data.paused.by ? `Paused by ${data.paused.by}` : ""}
-          {data.paused.at ? ` at ${new Date(data.paused.at).toLocaleString()}` : ""}
-          {data.paused.reason ? ` · ${data.paused.reason}` : ""}. Running steps finish; queued coding jobs wait.
-          An admin resumes it on the <a href="#/system">System page</a>.
-        </div>
+      </TabList>
+      {tab !== "now" && (
+        <VStack id={`live-panel-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]} gap={4} paddingBlockStart={5}>
+          {tab === "files" &&
+            (fileEventId ? <FileEventPage eventId={fileEventId} /> : <FileFeed all title="File changes in running tickets" />)}
+          {tab === "history" && <HistoryView />}
+          {tab === "metrics" && <MetricsView />}
+        </VStack>
       )}
-      {tab === "now" && !data && !error && <LoadingState label="Loading live work" size="page" />}
-      {tab === "now" && data && <NowView data={data} onChanged={() => void load()} />}
+      {tab === "now" && (
+        <VStack id="live-panel-now" role="tabpanel" aria-label={TAB_LABELS.now} gap={4} paddingBlockStart={5}>
+          {error && <div className="error-banner" role="alert">{error}</div>}
+          {data?.paused && (
+            <div className="pause-banner" role="status">
+              <strong>All coding is paused.</strong> {data.paused.by ? `Paused by ${data.paused.by}` : ""}
+              {data.paused.at ? ` at ${new Date(data.paused.at).toLocaleString()}` : ""}
+              {data.paused.reason ? ` · ${data.paused.reason}` : ""}. Running steps finish; queued coding jobs wait.
+              An admin resumes it on the <a href="#/system">System page</a>.
+            </div>
+          )}
+          {!data && !error && <LoadingState label="Loading live work" size="page" />}
+          {data && <NowView data={data} onChanged={() => void load()} />}
+        </VStack>
+      )}
     </div>
   );
 }

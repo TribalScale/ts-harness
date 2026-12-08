@@ -1,4 +1,15 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { SkeletonRows } from "../components/LoadingState";
+import { usePhone } from "./usePhone";
+import { CHECK_BADGE, CHECK_WORDS, PROPOSAL_BADGE, PROPOSAL_WORDS, statusWords } from "./liveTabsFormat";
 import { apiFetch } from "../api/client";
 import type { CanarySide, ImprovementProposal, ImprovementsResponse, ReplayScore } from "../api/types";
 
@@ -230,17 +241,43 @@ export function ProposalDetail({ proposal }: { proposal: ImprovementProposal }) 
   );
 }
 
-/** The Metrics tab's "Improvements" section. */
+
+/** The offline check's result in plain words ("not_needed" reads "Not needed"). */
+export function checkWords(proposal: ImprovementProposal): string {
+  if (!proposal.evaluation) return "–";
+  return statusWords(CHECK_WORDS, proposal.evaluation.status);
+}
+
+function canaryNumbers(proposal: ImprovementProposal): string {
+  const latest = proposal.canary?.latest;
+  return latest
+    ? `${percent(latest.candidate.autonomy_rate)} vs ${percent(latest.control.autonomy_rate)} (${latest.candidate.finished}/${latest.control.finished})`
+    : "–";
+}
+
+function StatusBadge({ proposal }: { proposal: ImprovementProposal }) {
+  return <Badge variant={PROPOSAL_BADGE[proposal.status] || "neutral"} label={statusWords(PROPOSAL_WORDS, proposal.status)} />;
+}
+
+function CheckBadge({ proposal }: { proposal: ImprovementProposal }) {
+  if (!proposal.evaluation) return <Text type="supporting">–</Text>;
+  return <Badge variant={CHECK_BADGE[proposal.evaluation.status] || "neutral"} label={checkWords(proposal)} />;
+}
+
+/** The Metrics tab's "Improvements" section (inside "How the harness is doing"). */
 export function ImprovementsPanel() {
   const [data, setData] = useState<ImprovementsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const phone = usePhone();
 
   useEffect(() => {
     let live = true;
     apiFetch<ImprovementsResponse>("/admin/improvements")
       .then((body) => {
-        if (live && body && Array.isArray(body.proposals)) setData(body);
+        if (!live) return;
+        if (body && Array.isArray(body.proposals)) setData(body);
+        else setError("no answer from the server");
       })
       .catch((e: unknown) => {
         if (live) setError(e instanceof Error ? e.message : String(e));
@@ -250,65 +287,104 @@ export function ImprovementsPanel() {
     };
   }, []);
 
-  if (error) return <p className="muted">Improvements unavailable: {error}</p>;
-  if (!data) return null;
+  if (error)
+    return (
+      <VStack gap={1} as="section" aria-label="Improvements">
+        <Heading level={4}>Improvements</Heading>
+        <Text type="supporting">Improvements unavailable: {error}</Text>
+      </VStack>
+    );
+  if (!data) return <SkeletonRows label="Loading improvements" rows={2} />;
   const spent = data.budget?.spent_usd;
-  const live = data.proposals.filter((p) => p.status === "canary" || p.status === "awaiting_approval");
+  const trying = data.proposals.filter((p) => p.status === "canary" || p.status === "awaiting_approval");
+  const toggle = (p: ImprovementProposal) => (
+    <Button
+      size="sm"
+      variant="secondary"
+      label={open === p.id ? "Hide" : "Details"}
+      aria-expanded={open === p.id}
+      onClick={() => setOpen(open === p.id ? null : p.id)}
+    />
+  );
   return (
-    <section className="metrics-trend" aria-label="Improvements">
-      <h3>Improvements</h3>
-      <p className="muted">
+    <VStack gap={2} as="section" aria-label="Improvements">
+      <Heading level={4}>Improvements</Heading>
+      <Text type="supporting">
         This month {dollars(spent)} of {dollars(data.budget?.cap_usd)} improvement budget
-        {data.budget?.paused ? " (paused until next month)" : ""} · {live.length} live canar{live.length === 1 ? "y" : "ies"}
-        {data.rules ? ` · canary: ${percent(data.rules.canary.share)} of new tickets, ${data.rules.canary.min_tickets} per side` : ""}
-        {data.rules && !data.rules.canary.enabled ? " · canaries are off" : ""}
-      </p>
+        {data.budget?.paused ? " (paused until next month)" : ""} · {trying.length} being tried
+        {data.rules ? ` · each try goes to ${percent(data.rules.canary.share)} of new tickets, ${data.rules.canary.min_tickets} per side` : ""}
+        {data.rules && !data.rules.canary.enabled ? " · tries are off" : ""}
+      </Text>
       {data.proposals.length === 0 ? (
-        <p className="muted">No proposals yet. The weekly digest proposes changes for failures that recur on 3 or more tickets.</p>
+        <Text type="supporting">No suggestions yet. The weekly digest suggests changes for problems that recur on 3 or more tickets.</Text>
+      ) : phone ? (
+        <VStack gap={2} role="list" aria-label="Improvement proposals">
+          {data.proposals.map((p) => (
+            <Card key={p.id} padding={3} variant="muted" role="listitem" aria-label={p.title}>
+              <VStack gap={1.5}>
+                <HStack gap={2} align="center" wrap="wrap">
+                  <StatusBadge proposal={p} />
+                  <Text type="supporting">{typeLabel(p.type)}</Text>
+                </HStack>
+                <Text weight="semibold">
+                  #{p.id} {p.title}
+                </Text>
+                <HStack gap={2} align="center" wrap="wrap">
+                  <Text type="supporting">Offline check</Text>
+                  <CheckBadge proposal={p} />
+                  <Text type="supporting">· {dollars(p.cost_usd)}</Text>
+                </HStack>
+                {toggle(p)}
+                {open === p.id && <ProposalDetail proposal={p} />}
+              </VStack>
+            </Card>
+          ))}
+        </VStack>
       ) : (
-        <table className="metrics-table" aria-label="Improvement proposals">
-          <thead>
-            <tr>
-              <th>Proposal</th>
-              <th>Type</th>
-              <th>Status</th>
-              <th>Offline check</th>
-              <th>Candidate vs control</th>
-              <th>Cost</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.proposals.map((p) => {
-              const latest = p.canary?.latest;
-              return (
-                <tr key={p.id}>
-                  <td>
+        <Table aria-label="Improvement proposals" density="compact">
+          <TableHeader>
+            <TableRow>
+              <TableHeaderCell>Suggestion</TableHeaderCell>
+              <TableHeaderCell>Type</TableHeaderCell>
+              <TableHeaderCell>Status</TableHeaderCell>
+              <TableHeaderCell>Offline check</TableHeaderCell>
+              <TableHeaderCell>Tried vs not tried</TableHeaderCell>
+              <TableHeaderCell>Cost</TableHeaderCell>
+              <TableHeaderCell>
+                <Text type="inherit">Details</Text>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.proposals.map((p) => (
+              <Fragment key={p.id}>
+                <TableRow>
+                  <TableCell>
                     #{p.id} {p.title}
-                  </td>
-                  <td>{typeLabel(p.type)}</td>
-                  <td>{statusLabel(p.status)}</td>
-                  <td>{p.evaluation ? (p.evaluation.status === "unavailable" ? "none available" : p.evaluation.status) : "–"}</td>
-                  <td>
-                    {latest
-                      ? `${percent(latest.candidate.autonomy_rate)} vs ${percent(latest.control.autonomy_rate)} (${latest.candidate.finished}/${latest.control.finished})`
-                      : "–"}
-                  </td>
-                  <td>{dollars(p.cost_usd)}</td>
-                  <td>
-                    <button type="button" className="link-button" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                      {open === p.id ? "Hide" : "Details"}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </TableCell>
+                  <TableCell>{typeLabel(p.type)}</TableCell>
+                  <TableCell>
+                    <StatusBadge proposal={p} />
+                  </TableCell>
+                  <TableCell>
+                    <CheckBadge proposal={p} />
+                  </TableCell>
+                  <TableCell>{canaryNumbers(p)}</TableCell>
+                  <TableCell>{dollars(p.cost_usd)}</TableCell>
+                  <TableCell>{toggle(p)}</TableCell>
+                </TableRow>
+                {open === p.id && (
+                  <TableRow>
+                    <TableCell colSpan={7}>
+                      <ProposalDetail proposal={p} />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
       )}
-      {open !== null && data.proposals.find((p) => p.id === open) && (
-        <ProposalDetail proposal={data.proposals.find((p) => p.id === open) as ImprovementProposal} />
-      )}
-    </section>
+    </VStack>
   );
 }

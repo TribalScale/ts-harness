@@ -317,6 +317,40 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([i["jira_issue_key"] for i in lv.history(memory, q="proj-3", now=NOW)["items"]], ["PROJ-3"])
         self.assertEqual(lv.history(memory, project="OTHER", now=NOW)["items"], [])
 
+    def test_history_rows_carry_the_ticket_title_and_cost_and_search_finds_the_title(self):
+        memory = MagicMock()
+        memory.list_programs.return_value = {"programs": [{"id": "p1", "display_name": "Build the reading list", "project_id": "PAY", "updated_at": at(5)}]}
+        memory.get_program.return_value = {"workflows": [
+            {"id": "wf-PROJ-3", "workflow_type": "implement_jira_ticket", "status": "succeeded"},
+            {"id": "wf-PROJ-4", "workflow_type": "implement_jira_ticket", "status": "succeeded"}]}
+        memory.get_workflow_children.return_value = []
+        records = {"wf-PROJ-3": self._record("PROJ-3", status="succeeded"), "wf-PROJ-4": self._record("PROJ-4", status="succeeded")}
+        records["wf-PROJ-3"]["tasks"][0]["output"] = {"ticket_title": "Add a due-date reminder"}
+        memory.get_workflow.side_effect = lambda wid: records[wid]
+        jobs = {"wf-PROJ-3": [{"status": "succeeded", "result": {"usage": [{"cost_usd": 1.25}, {"cost_usd": 0.5}]}},
+                              {"status": "lost", "result": {}}],
+                "wf-PROJ-4": []}
+        memory.list_coding_jobs.side_effect = lambda workflow_id=None, **_: jobs.get(workflow_id, [])
+        out = lv.history(memory, now=NOW)
+        by_key = {i["jira_issue_key"]: i for i in out["items"]}
+        # The ticket's own title (as on the Now tab), not the program's request text.
+        self.assertEqual(by_key["PROJ-3"]["title"], "Add a due-date reminder")
+        self.assertEqual(by_key["PROJ-3"]["program_label"], "Build the reading list")
+        self.assertEqual(by_key["PROJ-3"]["cost_usd"], 1.75)
+        self.assertIsNone(by_key["PROJ-4"]["cost_usd"])  # no job recorded usage: unknown, not $0
+        self.assertEqual([i["jira_issue_key"] for i in lv.history(memory, q="due-date", now=NOW)["items"]], ["PROJ-3"])
+
+    def test_file_events_carry_their_tickets_title_reading_each_workflow_once(self):
+        memory = MagicMock()
+        record = self._record("PROJ-3", status="running")
+        record["tasks"][0]["output"] = {"ticket_title": "Add a due-date reminder"}
+        memory.get_workflow.side_effect = lambda wid: record if wid == "wf-PROJ-3" else (_ for _ in ()).throw(KeyError(wid))
+        events = [{"id": 2, "workflow_id": "wf-PROJ-3"}, {"id": 1, "workflow_id": "wf-PROJ-3"},
+                  {"id": 3, "workflow_id": "wf-gone"}, {"id": 4, "workflow_id": None}]
+        out = lv.with_ticket_titles(memory, events)
+        self.assertEqual([e["ticket_title"] for e in out], ["Add a due-date reminder", "Add a due-date reminder", "", ""])
+        self.assertEqual(memory.get_workflow.call_count, 2)
+
     def test_the_board_keeps_earlier_attempts(self):
         memory = MagicMock()
         memory.list_coding_jobs.return_value = []
