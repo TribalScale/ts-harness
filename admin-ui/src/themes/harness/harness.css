@@ -171,8 +171,8 @@
     --_astryx-pre-tempo-duration-slow: 700ms;
     --_astryx-pre-tempo-duration-slow-max: 935ms;
     --_astryx-motion-tempo: 1;
-    --font-family-body: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
-    --font-family-heading: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+    --font-family-body: "Inter Variable", Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+    --font-family-heading: "Inter Variable", Inter, system-ui, -apple-system, Segoe UI, sans-serif;
     --font-family-code: ui-monospace, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     --color-syntax-keyword: light-dark(#6b187c, #efa8ff);
     --color-syntax-string: light-dark(#0b5615, #a4d6a3);
@@ -678,8 +678,8 @@
     --text-display-3-size: var(--font-size-3xl);
     --text-display-3-weight: var(--font-weight-normal);
     --text-display-3-leading: 1.4667;
-    --font-family-body: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
-    --font-family-heading: Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+    --font-family-body: "Inter Variable", Inter, system-ui, -apple-system, Segoe UI, sans-serif;
+    --font-family-heading: "Inter Variable", Inter, system-ui, -apple-system, Segoe UI, sans-serif;
     --font-family-code: ui-monospace, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   }
   }

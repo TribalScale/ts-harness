@@ -5,6 +5,7 @@
 
 import {harnessTheme as _astryxTheme0} from "./themes/harness/harness.js";
 import "./themes/harness/harness.css";
+import "./themes/harness/harness.fonts.css";
 
 export const themes = {
   "harness": _astryxTheme0,

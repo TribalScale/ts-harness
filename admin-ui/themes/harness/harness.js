@@ -92,8 +92,8 @@ export const harnessTheme = {
     "--_astryx-pre-tempo-duration-slow": "700ms",
     "--_astryx-pre-tempo-duration-slow-max": "935ms",
     "--_astryx-motion-tempo": "1",
-    "--font-family-body": "Inter, system-ui, -apple-system, Segoe UI, sans-serif",
-    "--font-family-heading": "Inter, system-ui, -apple-system, Segoe UI, sans-serif",
+    "--font-family-body": "\"Inter Variable\", Inter, system-ui, -apple-system, Segoe UI, sans-serif",
+    "--font-family-heading": "\"Inter Variable\", Inter, system-ui, -apple-system, Segoe UI, sans-serif",
     "--font-family-code": "ui-monospace, \"SF Mono\", Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
     "--color-syntax-keyword": "light-dark(#6b187c, #efa8ff)",
     "--color-syntax-string": "light-dark(#0b5615, #a4d6a3)",
@@ -501,12 +501,12 @@ export const harnessTheme = {
         "ratio": 1.2
       },
       "body": {
-        "family": "Inter",
-        "fallbacks": "system-ui, -apple-system, Segoe UI, sans-serif"
+        "family": "Inter Variable",
+        "fallbacks": "Inter, system-ui, -apple-system, Segoe UI, sans-serif"
       },
       "heading": {
-        "family": "Inter",
-        "fallbacks": "system-ui, -apple-system, Segoe UI, sans-serif",
+        "family": "Inter Variable",
+        "fallbacks": "Inter, system-ui, -apple-system, Segoe UI, sans-serif",
         "weights": {
           "3": "bold",
           "4": "bold"
