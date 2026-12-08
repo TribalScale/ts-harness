@@ -689,6 +689,46 @@ export interface LiveItem {
   paused?: PauseEntry | null;
   /** The run waiting for the resume when one is held: revision, first_run, refresh, retry. */
   held?: string;
+  /** The ticket's own title (Jira summary or work order heading); empty when unknown. */
+  title?: string;
+  /** you: a step waits for a person; paused; loop: going in circles; queued: waiting for a coding slot; ok: on track. */
+  health?: LiveHealth;
+  /** Why it is going in circles, e.g. "Code review raised the same point in attempts 3, 4 and 5". */
+  health_reason?: string;
+  /** 0-4 into Building, Testing, Code review, QA, Merge; -1 before the first coding run starts. */
+  stage?: number;
+  stage_label?: string;
+  /** One plain line: "Running tests · re-checking 2 fixed tests". */
+  status_line?: string;
+  /** The coding attempt (first run is 1). */
+  attempt?: number;
+  attempt_detail?: {
+    review_revisions: number;
+    check_revisions: number;
+    revision_ceiling: number;
+    person_runs: number;
+  };
+}
+
+export type LiveHealth = "you" | "paused" | "loop" | "queued" | "ok";
+
+/** A ticket or work order that finished in the last day (the Live page keeps today's). */
+export interface LiveFinished {
+  workflow_id: string;
+  program_id: string;
+  jira_issue_key: string;
+  label: string;
+  title: string;
+  outcome: string;
+  finished_at: string;
+  pr_url: string;
+}
+
+/** A queued ticket that has not started yet. */
+export interface LiveUpNext {
+  jira_issue_key: string;
+  program_id: string;
+  program_label: string;
 }
 
 export interface LiveResponse {
@@ -697,6 +737,8 @@ export interface LiveResponse {
   capacity: { running: number; queued: number; limit: number | null };
   /** All coding paused by an admin (System page), or null. */
   paused?: PauseEntry | null;
+  finished?: LiveFinished[];
+  up_next?: LiveUpNext[];
 }
 
 export type PauseScope = "ticket" | "program" | "global";
@@ -1129,6 +1171,10 @@ export interface TicketStoryResponse {
   total_cost_usd?: number;
   compute_minutes?: number;
   compute_runs?: number;
+  /** The ticket's own title (from its work order). */
+  title?: string;
+  /** Where the time went in plain words: setup, code, testing, review, waiting. */
+  time_split?: { key: "setup" | "code" | "testing" | "review" | "waiting"; label: string; seconds: number; share: number }[];
 }
 
 /** GET /admin/workflows/{id}/take-over: what a person needs to continue a ticket by hand. */

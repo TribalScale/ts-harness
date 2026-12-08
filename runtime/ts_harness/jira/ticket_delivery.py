@@ -691,6 +691,8 @@ def prepare_ticket_delivery(
         "work_order_id": key,
         "work_order_body": body,
         "jira_issue_key": key,
+        # The ticket's own title, for the Live page (live_view.ticket_title).
+        "ticket_title": summary[:200],
         "repo_url": repo_url,
         "base_branch": base_branch,
         "owner_program_id": owner or None,

@@ -3,16 +3,17 @@ import { apiFetch } from "../api/client";
 import type { ComputeDetail, CurrentRun, StepTiming, StoryEvent, StoryFinding, TicketStoryResponse } from "../api/types";
 import { TakeOverPanel } from "../inbox/TakeOverPanel";
 import { FileFeed } from "./FileFeed";
+import { stripAnsi } from "./liveFormat";
 
 const POLL_MS = 10000;
 const FINDINGS_SHOWN = 2;
 
 export const PHASES: Array<{ key: string; label: string }> = [
-  { key: "setup", label: "Setup" },
-  { key: "coding", label: "Coding" },
+  { key: "setup", label: "Setting up" },
+  { key: "coding", label: "Writing code" },
   { key: "verification", label: "Running tests" },
-  { key: "review", label: "Pre-push review" },
-  { key: "push", label: "Push" },
+  { key: "review", label: "Checking its own work" },
+  { key: "push", label: "Pushing the changes" },
 ];
 
 /** "40 s", "5 m 50 s", "2 h 03 m". */
@@ -96,8 +97,8 @@ function reviewLine(event: StoryEvent): string {
     return fixed ? `Pre-push review: found and fixed ${fixed} blocking issue${fixed === 1 ? "" : "s"}` : "Pre-push review: passed";
   if (review.status === "fix_failed") return "Pre-push review: a fix broke the tests and was dropped";
   if (review.status === "out_of_time")
-    return `Pre-push review: fixed ${fixed} blocking issue${fixed === 1 ? "" : "s"}, then stopped at its time limit; the code review gate checks the rest`;
-  return `Pre-push review: ${open} blocking issue${open === 1 ? "" : "s"} left for the gate`;
+    return `Pre-push review: fixed ${fixed} blocking issue${fixed === 1 ? "" : "s"}, then stopped at its time limit; code review checks the rest`;
+  return `Pre-push review: ${open} blocking issue${open === 1 ? "" : "s"} left for code review`;
 }
 
 function FindingItem({ finding }: { finding: StoryFinding }) {
@@ -168,7 +169,7 @@ export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
                 <span className="story-phase-label">{phase.label}</span>
                 <span className="story-phase-time">
                   {active
-                    ? `${preciseDuration(run.phase_seconds)}${run.detail && !steps.length ? ` · ${run.detail}` : ""}`
+                    ? `${preciseDuration(run.phase_seconds)}${run.detail && !steps.length ? ` · ${stripAnsi(run.detail)}` : ""}`
                     : done != null
                       ? preciseDuration(done)
                       : ""}
@@ -177,7 +178,7 @@ export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
                   <ul className="story-steps">
                     {steps.map((step, i) => (
                       <li key={`${step.label}-${i}`} className={step.active ? "story-step story-step-active" : "story-step"}>
-                        <span className="story-step-label">{step.label}</span>
+                        <span className="story-step-label">{stripAnsi(step.label)}</span>
                         <span className="story-step-time">{preciseDuration(step.seconds)}</span>
                       </li>
                     ))}
@@ -260,12 +261,13 @@ export function storyCost(data: TicketStoryResponse): string {
   return ` · cost: model ${money(model || 0)} · compute ${money(data.compute_cost_usd)} · total ${money(total)}`;
 }
 
-/** One ticket's story: where the time went, the current run's phases, and every event in order. */
-export function TicketStory({ programId, workflowId }: { programId: string; workflowId: string }) {
+/** A ticket's story, refreshed every 10 seconds while ``enabled``. */
+export function useTicketStory(programId: string | undefined, workflowId: string, enabled = true) {
   const [data, setData] = useState<TicketStoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!programId) return;
     try {
       setData(
         await apiFetch<TicketStoryResponse>(
@@ -279,10 +281,33 @@ export function TicketStory({ programId, workflowId }: { programId: string; work
   }, [programId, workflowId]);
 
   useEffect(() => {
+    if (!enabled || !programId) return undefined;
     void load();
     const timer = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [load, enabled, programId]);
+
+  return { data, error };
+}
+
+/**
+ * One ticket's story: where the time went, the current run's phases, and every event in order.
+ * The Live page passes the story it already loads (``story``) and shows the current run itself
+ * (``hideCurrentRun``).
+ */
+export function TicketStory({
+  programId,
+  workflowId,
+  story,
+  hideCurrentRun = false,
+}: {
+  programId: string;
+  workflowId: string;
+  story?: { data: TicketStoryResponse | null; error: string | null };
+  hideCurrentRun?: boolean;
+}) {
+  const own = useTicketStory(programId, workflowId, story === undefined);
+  const { data, error } = story ?? own;
 
   if (error) return <div className="error-banner" role="alert">{error}</div>;
   if (!data) return <p className="muted">Loading…</p>;
@@ -316,7 +341,7 @@ export function TicketStory({ programId, workflowId }: { programId: string; work
           ) : null}
         </section>
       )}
-      {data.current_run && <CurrentRunBreakdown run={data.current_run} />}
+      {data.current_run && !hideCurrentRun && <CurrentRunBreakdown run={data.current_run} />}
       <ol className="story-events" aria-label="What happened">
         {events.map((event, index) => (
           <EventRow key={`${event.at}-${index}`} event={event} />

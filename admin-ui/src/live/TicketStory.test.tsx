@@ -74,13 +74,13 @@ function renderCurrent(extra: Record<string, unknown>) {
 it("leaves out the pre-push review row when the run has no reviewer", async () => {
   renderCurrent({ pre_push_review: false });
   expect(await screen.findByText("Running tests")).toBeInTheDocument();
-  expect(screen.queryByText("Pre-push review")).not.toBeInTheDocument();
-  expect(screen.getByText("Push")).toBeInTheDocument();
+  expect(screen.queryByText("Checking its own work")).not.toBeInTheDocument();
+  expect(screen.getByText("Pushing the changes")).toBeInTheDocument();
 });
 
 it("keeps the pre-push review row when the run has a reviewer", async () => {
   renderCurrent({ pre_push_review: true });
-  expect(await screen.findByText("Pre-push review")).toBeInTheDocument();
+  expect(await screen.findByText("Checking its own work")).toBeInTheDocument();
 });
 
 const compute = {
