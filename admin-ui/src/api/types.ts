@@ -348,6 +348,10 @@ export interface SessionSummary {
   source?: string;
   binding_key?: string;
   started_at?: string;
+  /** The conversation's opening user message, shortened (the list names it by this). */
+  first_message?: string;
+  /** A title, if the API ever stores one; preferred over the first message. */
+  title?: string;
 }
 
 export interface TranscriptHit {

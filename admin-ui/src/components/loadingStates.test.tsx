@@ -111,8 +111,10 @@ describe("pages show a loading state while their data loads", () => {
 
   it("Memory: list and detail", async () => {
     holdDataCalls();
-    renderPage(<MemoryPage noteId="note-1" onSelect={() => undefined} />);
+    // At phone width the list comes first and a picked note opens on its own.
+    const { rerender } = renderPage(<MemoryPage onSelect={() => undefined} />);
     await findBusyRegion("Loading notes");
+    rerender(<MemoryPage noteId="note-1" onSelect={() => undefined} />);
     await findBusyRegion("Loading note");
   });
 
