@@ -172,6 +172,7 @@ def build_inbox(
             "program_id": program_id,
             "task_id": task_id,
             "step_name": step,
+            "program_label": str(program.get("display_name") or program.get("summary") or program_id)[:120],
             "waiting_on": waiting,
             "recommended_action": status.get("recommended_action"),
         }
@@ -253,6 +254,7 @@ def _child_gate_items(memory: Any, program: dict[str, Any], status: dict[str, An
                 "href": f"/#/inbox/workflow_gate/{quote(task_id, safe='')}",
                 "meta": {
                     "program_id": program_id,
+                    "program_label": str(program.get("display_name") or program.get("summary") or program_id)[:120],
                     "task_id": task_id,
                     "step_name": step,
                     "workflow_id": child.get("workflow_id"),
@@ -466,10 +468,28 @@ def _stuck_step_items(memory: Any, auth: AuthContext, approvable: Any = None) ->
                 "subtitle": f"{reason} · waiting for your decision",
                 "created_at": task.get("updated_at") or task.get("created_at"),
                 "href": f"/#/inbox/stuck_step/{quote(task_id, safe='')}",
-                "meta": {**summary, "status": "blocked", "updated_at": task.get("updated_at")},
+                "meta": {
+                    **summary,
+                    "ticket_url": _ticket_url(str(summary.get("ticket_key") or "")),
+                    "status": "blocked",
+                    "updated_at": task.get("updated_at"),
+                },
             }
         )
     return items
+
+
+def _ticket_url(key: str) -> str:
+    """The ticket's page in Jira, or "" when there is no ticket key or no Jira site configured."""
+    if not key:
+        return ""
+    try:
+        from ts_harness.integrations.atlassian_auth import _env, normalize_site
+
+        site = normalize_site(_env("ATLASSIAN_SITE_URL", "JIRA_URL"))
+    except Exception:  # noqa: BLE001 - the link is a convenience
+        return ""
+    return f"{site}/browse/{quote(key, safe='')}" if site else ""
 
 
 def _paused_items(memory: Any, auth: AuthContext, approvable: Any = None, *, admin: bool = False) -> list[dict[str, Any]]:

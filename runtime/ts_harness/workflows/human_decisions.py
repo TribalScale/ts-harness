@@ -99,6 +99,39 @@ def work_order_label(tasks: list[dict[str, Any]], workflow: dict[str, Any] | Non
     return str((workflow or {}).get("external_ref") or "this work order")
 
 
+def _strip_label(line: str, label: str) -> str:
+    text = line.strip().lstrip("#").strip()
+    if label and text.upper().startswith(label.upper()):
+        text = text[len(label):].lstrip(" :·-–—").strip()
+    return text
+
+
+def ticket_facts(tasks: list[dict[str, Any]], label: str) -> dict[str, str]:
+    """The ticket's key and title for people, read from what the steps already recorded.
+
+    A ticket's prepare step writes ``work_order_body`` (``# KEY Title``) and a ``summary``
+    whose first line is ``KEY: Title``; a planned work order carries its body the same way.
+    Empty strings when nothing names it (the Inbox then falls back to the step).
+    """
+    key = ""
+    title = ""
+    for task in tasks:
+        for source in (task.get("output"), task.get("input")):
+            if not isinstance(source, dict):
+                continue
+            key = key or str(source.get("jira_issue_key") or "").strip()
+            if title:
+                continue
+            body = str(source.get("work_order_body") or "").strip()
+            if body.startswith("#"):
+                title = _strip_label(body.splitlines()[0], key or label)
+            summary = str(source.get("summary") or "").strip()
+            first = summary.splitlines()[0] if summary else ""
+            if not title and (key or label) and first.upper().startswith(f"{(key or label).upper()}:"):
+                title = _strip_label(first, key or label)
+    return {"ticket_key": key, "ticket_title": title[:200]}
+
+
 def mark_awaiting_human_decision(client: Any, task_id: str, tasks: list[dict[str, Any]], *, reason: str) -> None:
     # One key, merged into the input as stored: whatever changed since ``tasks`` was read stays.
     client.merge_task_input(task_id, {HUMAN_DECISION_KEY: {"reason": reason, "since": _now()}}, actor="orchestrator")
@@ -201,11 +234,16 @@ def stuck_summary(engine: Any, workflow_id: str, task_id: str) -> dict[str, Any]
         except Exception:  # noqa: BLE001 - the program link is a convenience
             program_id = ""
     output = task.get("output") if isinstance(task.get("output"), dict) else {}
+    label = work_order_label(tasks, workflow)
+    parked = _input(task).get(HUMAN_DECISION_KEY) or {}
     return {
         "workflow_id": workflow_id,
         "task_id": str(task_id),
         "step_name": str(task.get("step_name") or ""),
-        "work_order": work_order_label(tasks, workflow),
+        "work_order": label,
+        **ticket_facts(tasks, label),
+        # When the step was parked for a person: how long it has waited.
+        "waiting_since": str(parked.get("since") or "") if isinstance(parked, dict) else "",
         "decisions": available_decisions(stage),
         "feedback": _qa_feedback_text(task, {"output": output}, str(task.get("error") or ""))[:4000],
         "error": str(task.get("error") or ""),

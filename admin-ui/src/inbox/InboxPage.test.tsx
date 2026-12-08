@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -100,15 +100,16 @@ it("renders counted filters and compact rows for every inbox type", async () => 
 
   renderPage(<StatefulInbox />);
 
-  expect(await screen.findByRole("button", { name: /All for me 3/ })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /^All 3/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Skills 1/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Approvals 1/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Gates 1/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Skill draft/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Tool approval/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Workflow gate/ })).toBeInTheDocument();
+  // A gate card reads its step as words, under the program it belongs to.
+  expect(screen.getByRole("button", { name: /Approve release/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Skill draft/ })).toHaveAttribute("title", "Skill draft");
-  expect(screen.getByRole("button", { name: /All for me 3/ })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: /^All 3/ })).toHaveAttribute(
     "aria-pressed",
     "true"
   );
@@ -130,6 +131,7 @@ const stuckItem: InboxItem = {
     step_name: "finalize_code_review",
     work_order: "WO-003",
     decisions: ["revise", "accept", "stop"],
+    reason: "revision_limit",
     feedback: "Blocking findings (fix every one):\n- clearing the portfolio keeps the old balance",
     pr_url: "https://github.com/org/app/pull/18",
     program_id: "program-1",
@@ -153,14 +155,19 @@ it("decides a stuck step: revise again with guidance", async () => {
   expect(await screen.findByRole("button", { name: /Stuck 1/ })).toBeInTheDocument();
   const detail = await screen.findByRole("region", { name: /Stuck step detail/i });
   expect(within(detail).getByText(/clearing the portfolio keeps the old balance/, { selector: "p" })).toBeInTheDocument();
-  expect(within(detail).getByRole("link", { name: /pull\/18/ })).toHaveAttribute(
+  expect(within(detail).getByRole("link", { name: "Pull request" })).toHaveAttribute(
     "href",
     "https://github.com/org/app/pull/18"
   );
-  expect(within(detail).getByRole("button", { name: "Accept as is" })).toBeInTheDocument();
-  expect(within(detail).getByRole("button", { name: "Stop work order" })).toBeInTheDocument();
+  // In the details the link says what it is, not a bare URL.
+  expect(within(detail).getByRole("link", { name: "Pull request #18" })).toBeInTheDocument();
+  expect(within(detail).getByRole("heading", { name: "Used all automatic revisions" })).toBeInTheDocument();
+  expect(within(detail).queryByText(/OpenCode/)).not.toBeInTheDocument();
+  const decision = within(detail).getByRole("region", { name: "Your decision" });
+  expect(within(decision).getByRole("button", { name: "Accept as is" })).toBeInTheDocument();
+  expect(within(decision).getByRole("button", { name: "Stop this ticket" })).toBeInTheDocument();
 
-  await userEvent.type(within(detail).getByLabelText(/Guidance for OpenCode/), "Persist the empty state");
+  await userEvent.type(within(detail).getByLabelText(/Add a note for the next attempt/), "Persist the empty state");
   await userEvent.click(within(detail).getByRole("button", { name: "Revise again" }));
 
   await waitFor(() => expect(posts).toHaveLength(1));
@@ -207,8 +214,9 @@ it("a stuck step offers to take over locally: branch, copyable commands, finding
 
   renderPage(<StatefulInbox initialType="stuck_step" initialId="finalize-4" />);
   const detail = await screen.findByRole("region", { name: /Stuck step detail/i });
-  const panel = within(detail).getByRole("region", { name: "Take over locally" });
-  await userEvent.click(within(panel).getByRole("button", { name: "Take over locally" }));
+  const panel = within(detail).getByRole("region", { name: "Work on this locally" });
+  expect(within(panel).getByText("You need access to this repository")).toBeInTheDocument();
+  await userEvent.click(within(panel).getByRole("button", { name: "Work on this locally" }));
 
   expect(await within(panel).findByText("ts/wo-003")).toBeInTheDocument();
   expect(urls).toContain("/admin/workflows/wf-d/take-over?task_id=finalize-4");
@@ -259,14 +267,28 @@ it("shows the arbiter's hand-off and applies its recommendation in one click", a
   renderPage(<StatefulInbox initialType="stuck_step" initialId="finalize-4" />);
 
   const detail = await screen.findByRole("region", { name: /Stuck step detail/i });
-  const arbiter = within(detail).getByRole("region", { name: "Arbiter" });
-  expect(within(arbiter).getByText("Arbiter handed off")).toBeInTheDocument();
-  expect(within(arbiter).getByText(/already acted 2 times/)).toBeInTheDocument();
-  expect(within(arbiter).getAllByRole("listitem")).toHaveLength(2);
+  // "Arbiter" is an internal name: people see the recommendation and, in the details, what it tried.
+  expect(within(detail).queryByText("Arbiter handed off")).not.toBeInTheDocument();
+  const review = within(detail).getByRole("region", { name: "Automatic review of the stop" });
+  expect(within(review).getByText(/already acted 2 times/)).toBeInTheDocument();
+  expect(within(review).getAllByRole("listitem")).toHaveLength(2);
+  const rec = within(detail).getByRole("region", { name: "Our recommendation" });
+  expect(within(rec).getByText("Keep only the dashed Draft badge.")).toBeInTheDocument();
+  expect(within(rec).getByRole("button", { name: "Accept as is" })).toBeInTheDocument();
+  expect(within(rec).getByRole("button", { name: "Stop this ticket" })).toBeInTheDocument();
+  const others = within(detail).getByRole("group", { name: "Other actions" });
+  expect(within(others).getByRole("button", { name: "Amend work order" })).toBeInTheDocument();
+  expect(within(others).getByRole("button", { name: "Pause this ticket" })).toBeInTheDocument();
 
-  await userEvent.click(within(arbiter).getByRole("button", { name: "Apply recommendation" }));
+  await userEvent.type(within(rec).getByLabelText(/Add a note/), "Also check the phone layout");
+  await userEvent.click(within(rec).getByRole("button", { name: "Revise as recommended" }));
   await waitFor(() => expect(posts).toHaveLength(1));
-  expect(posts[0]).toEqual({ workflow_id: "wf-d", task_id: "finalize-4", action: "revise", guidance: "Keep only the dashed Draft badge." });
+  expect(posts[0]).toEqual({
+    workflow_id: "wf-d",
+    task_id: "finalize-4",
+    action: "revise",
+    guidance: "Keep only the dashed Draft badge.\n\nAlso check the phone layout",
+  });
 });
 
 it("a stuck planning step shows its error and retries with guidance", async () => {
@@ -302,11 +324,11 @@ it("a stuck planning step shows its error and retries with guidance", async () =
   const why = within(detail).getByRole("heading", { name: "Why it is stuck" }).closest("section");
   expect(within(why as HTMLElement).getByText(/does not update the committed openapi.json/)).toBeInTheDocument();
   expect(within(detail).getByText(/the numbered list is now a table/, { selector: "p" })).toBeInTheDocument();
-  expect(within(detail).queryByText(/gives OpenCode a fresh/)).not.toBeInTheDocument();
-  expect(within(detail).getByText(/stopped after its automatic/)).toBeInTheDocument();
+  expect(within(detail).queryByText(/fresh set of revisions/)).not.toBeInTheDocument();
+  expect(within(detail).getByText(/step stopped after its automatic retries\. Retry/)).toBeInTheDocument();
 
-  await userEvent.type(within(detail).getByLabelText(/Guidance for the next attempt/), "WO-001 changes no endpoint.");
-  await userEvent.click(within(detail).getByRole("button", { name: "Retry" }));
+  await userEvent.type(within(detail).getByLabelText(/Add a note for the next attempt/), "WO-001 changes no endpoint.");
+  await userEvent.click(within(detail).getByRole("button", { name: "Retry as is" }));
 
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]).toEqual({
@@ -357,7 +379,7 @@ it("says a PRD draft passed and shows nothing on other gates", async () => {
   unmount();
 
   renderPage(<StatefulInbox initialType="workflow_gate" initialId="gate-1" />);
-  expect(await screen.findByText("Approve release")).toBeInTheDocument();
+  expect((await screen.findAllByText("Approve release")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("region", { name: "Draft checks" })).not.toBeInTheDocument();
 });
 
@@ -385,27 +407,281 @@ it("never presents a pending skill draft as a success status", async () => {
   renderPage(<StatefulInbox />);
 
   const row = await screen.findByRole("button", { name: /Skill draft/ });
-  expect(row.querySelector(".badge-skill")).toHaveTextContent("Skill draft");
-  expect(row.querySelector(".status-success")).toBeNull();
-  expect(within(row).getByText("Prompt injection review")).toBeInTheDocument();
+  expect(row.querySelector(".ibx-badge")).toHaveTextContent("Suggested");
+  expect(row.querySelector(".ibx-tone-green")).toBeNull();
+  const suggestions = screen.getByRole("list", { name: "Suggestions · no rush" });
+  expect(within(suggestions).getByRole("button", { name: /Skill draft/ })).toBe(row);
 });
 
-it("derives inbox row status from item metadata instead of item type", async () => {
+it("puts decisions above suggestions and the longest waiting first", async () => {
+  const items: InboxItem[] = [
+    {
+      type: "knowledge_note",
+      id: "note-1",
+      title: "Screenshots must match the design",
+      created_at: "2026-08-01T10:00:00Z",
+      meta: { note: { id: "note-1", title: "Screenshots must match the design", body: "Set up the state first." } },
+    },
+    {
+      type: "paused",
+      id: "ticket:wf-9",
+      title: "Ticket PROJ-9 is paused",
+      subtitle: "Paused by alice",
+      created_at: "2026-08-01T09:00:00Z",
+      meta: { scope: "ticket", target_id: "wf-9", held: [], can_resume: true },
+    },
+    { ...stuckItem, created_at: "2026-08-07T11:00:00Z" },
+    { ...inboxItems[2], created_at: "2026-08-07T09:00:00Z" },
+  ];
   mockFetch((url) => {
-    if (url === "/admin/inbox") return jsonResponse({ items: inboxItems });
-    if (url === "/admin/skills/drafts/skill-1") return jsonResponse({ title: "Skill draft" });
+    if (url === "/admin/inbox") return jsonResponse({ items });
     throw new Error(`Unexpected URL ${url}`);
   });
 
   renderPage(<StatefulInbox />);
 
-  const gate = await screen.findByRole("button", { name: /Workflow gate/ });
-  expect(gate.querySelector(".status-warning")).toHaveTextContent(/blocked/i);
-  const approval = screen.getByRole("button", { name: /Tool approval/ });
-  expect(approval.querySelector(".status-success")).toBeNull();
+  const now = await screen.findByRole("list", { name: "Needs you now" });
+  const titles = within(now)
+    .getAllByRole("button")
+    .map((button) => button.getAttribute("title"));
+  // Decisions by wait time (the gate waited longest), then what is only paused.
+  expect(titles).toEqual(["Approve release", "Finalize code review", "Ticket PROJ-9 is paused"]);
+  const later = screen.getByRole("list", { name: "Suggestions · no rush" });
+  expect(within(later).getByRole("button", { name: /Screenshots must match the design/ })).toBeInTheDocument();
+  expect(screen.getByText("3 things need you · 1 suggestion")).toBeInTheDocument();
+  // The most urgent item opens first.
+  expect(await screen.findByRole("region", { name: /Workflow gate detail/ })).toBeInTheDocument();
 });
 
-it("leaves mobile detail closed after the operator closes it", async () => {
+it("shows chips only for types with items and keeps the empty ones under More", async () => {
+  mockFetch((url) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: [inboxItems[1]] });
+    if (url === "/admin/approvals/approval-1") return jsonResponse({ requester: "Ravi", command: "npm run deploy" });
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  renderPage(<StatefulInbox />);
+
+  const filters = await screen.findByRole("group", { name: "Filter by type" });
+  expect(await within(filters).findByRole("button", { name: /^All 1/ })).toBeInTheDocument();
+  expect(within(filters).getByRole("button", { name: /Approvals 1/ })).toBeInTheDocument();
+  expect(within(filters).queryByRole("button", { name: /Stuck/ })).not.toBeInTheDocument();
+  expect(within(filters).getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+
+  const more = within(filters).getByRole("button", { name: "More (7)" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(more);
+  expect(within(filters).getByRole("button", { name: "Fewer" })).toHaveAttribute("aria-expanded", "true");
+  const extra = screen.getByRole("group", { name: "More types" });
+  for (const label of ["Stuck", "Gates", "Paused", "Notes", "Skills", "Proposals", "Improvements"]) {
+    expect(within(extra).getByRole("button", { name: new RegExp(`^${label} 0`) })).toBeInTheDocument();
+  }
+  await userEvent.click(within(extra).getByRole("button", { name: /^Notes 0/ }));
+  expect(screen.getByText("Nothing here right now.")).toBeInTheDocument();
+  // The picked filter stays visible among the chips.
+  expect(within(filters).getByRole("button", { name: /^Notes 0/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("reads a stuck ticket in plain words: its title, why it stopped and how long it waited", async () => {
+  const realNow = Date.now;
+  Date.now = () => new Date("2026-12-08T12:00:00Z").getTime();
+  const failed: InboxItem = {
+    ...stuckItem,
+    title: "PROJ-45 · deliver_work_order",
+    meta: {
+      ...stuckItem.meta,
+      step_name: "deliver_work_order",
+      work_order: "PROJ-45",
+      ticket_key: "PROJ-45",
+      ticket_title: "Move a run between days",
+      ticket_url: "https://example.atlassian.net/browse/PROJ-45",
+      reason: "failed_run",
+      waiting_since: "2026-12-08T09:50:00Z",
+      error: "\u001b[31mtests failed\u001b[0m in 3 files[0m",
+      decisions: ["retry", "revise", "accept", "stop"],
+    },
+  };
+  mockFetch((url) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: [failed] });
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  try {
+    renderPage(<StatefulInbox />);
+
+    const card = await screen.findByRole("button", { name: /Move a run between days/ });
+    expect(within(card).getByText("PROJ-45")).toBeInTheDocument();
+    expect(within(card).getByText("Decision")).toBeInTheDocument();
+    expect(within(card).getByText("The coding run failed")).toBeInTheDocument();
+    expect(within(card).getByText("Waiting 2 h 10 m")).toBeInTheDocument();
+    expect(screen.queryByText(/failed_run/)).not.toBeInTheDocument();
+
+    const detail = await screen.findByRole("region", { name: /Stuck step detail/ });
+    expect(within(detail).getByRole("heading", { name: "Move a run between days" })).toBeInTheDocument();
+    expect(within(detail).getByText("tests failed in 3 files")).toBeInTheDocument();
+    expect(within(detail).getByRole("link", { name: "Open ticket" })).toHaveAttribute(
+      "href",
+      "https://example.atlassian.net/browse/PROJ-45",
+    );
+    expect(within(detail).getByRole("link", { name: "Program" })).toHaveAttribute("href", "#/programs/program-1");
+    expect(within(detail).getByRole("link", { name: "PROJ-45 pull request" })).toBeInTheDocument();
+    // Ids stay in the details, which a decision opens expanded and can fold away.
+    expect(within(detail).getByText("wf-d")).toBeInTheDocument();
+    const toggle = within(detail).getByRole("button", { name: "Hide details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(within(detail).queryByText("wf-d")).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("heading", { name: "Why it is stuck" })).not.toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Show details" })).toHaveAttribute("aria-expanded", "false");
+    // Retry is not one of the three main choices, so it waits in Other actions.
+    const others = within(detail).getByRole("group", { name: "Other actions" });
+    expect(within(others).getByRole("button", { name: "Retry as is" })).toBeInTheDocument();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+it("decides from the recommendation box: the alternative and stop call the decide endpoint", async () => {
+  const item: InboxItem = {
+    ...stuckItem,
+    meta: { ...stuckItem.meta, arbiter: { current: true, recommendation: { action: "accept" } } },
+  };
+  const posts: Record<string, unknown>[] = [];
+  mockFetch((url, init) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: [item] });
+    if (url === "/admin/workflows/decide") {
+      posts.push(JSON.parse(String(init?.body)));
+      return jsonResponse({ status: "ok" });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  renderPage(<StatefulInbox initialType="stuck_step" initialId="finalize-4" />);
+  const rec = await screen.findByRole("region", { name: "Our recommendation" });
+  expect(within(rec).getByText("We recommend “Accept as is”.")).toBeInTheDocument();
+  expect(within(rec).getByRole("button", { name: "Accept as recommended" })).toBeInTheDocument();
+  await userEvent.click(within(rec).getByRole("button", { name: "Revise again" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toEqual({ workflow_id: "wf-d", task_id: "finalize-4", action: "revise", guidance: "" });
+  const again = await screen.findByRole("region", { name: "Our recommendation" });
+  await userEvent.click(await within(again).findByRole("button", { name: "Stop this ticket" }));
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]).toEqual({ workflow_id: "wf-d", task_id: "finalize-4", action: "stop" });
+});
+
+it("shows a suggested lesson without empty template sections and acts on it", async () => {
+  const note: InboxItem = {
+    type: "knowledge_note",
+    id: "note-7",
+    title: "A fix to a failing test on the main branch is in scope",
+    subtitle: "project · add · drafted from a run",
+    created_at: "2026-12-01T10:00:00Z",
+    meta: {
+      note: {
+        id: "note-7",
+        version: 3,
+        title: "A fix to a failing test on the main branch is in scope",
+        body: "If a test already fails on the main branch and blocks this ticket, a minimal fix is allowed.",
+        scope: "project",
+        kind: "lesson",
+        proposal_action: "add",
+      },
+      evidence: [
+        { type: "drafted_from", ref: "0b7c-uuid", url: "https://github.com/org/app/pull/31", excerpt: "failed_run: the weekend test failed" },
+        { type: "program", ref: "program-3", url: "", excerpt: "" },
+        { type: "workflow", ref: "0b7c-uuid", url: "", excerpt: "PROJ-31" },
+      ],
+    },
+  };
+  const posts: { url: string; body: Record<string, unknown> }[] = [];
+  mockFetch((url, init) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: posts.length ? [] : [note] });
+    if (url === "/admin/notes/note-7/status") {
+      posts.push({ url, body: JSON.parse(String(init?.body)) });
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  renderPage(<StatefulInbox initialType="knowledge_note" initialId="note-7" />);
+  const detail = await screen.findByRole("region", { name: /Knowledge note detail/ });
+  expect(within(detail).getByText(/a minimal fix is allowed/)).toBeInTheDocument();
+  expect(within(detail).queryByText("Not provided")).not.toBeInTheDocument();
+  expect(within(detail).queryByText(/Actor/)).not.toBeInTheDocument();
+  expect(within(detail).queryByText(/Timestamps/)).not.toBeInTheDocument();
+  const sources = within(detail).getByRole("region", { name: "Where it came from" });
+  expect(within(sources).getByText("From a coding run that failed: the weekend test failed")).toBeInTheDocument();
+  expect(within(sources).getByRole("link", { name: "Pull request #31" })).toHaveAttribute(
+    "href",
+    "https://github.com/org/app/pull/31",
+  );
+  expect(within(sources).getByRole("link", { name: "Program" })).toHaveAttribute("href", "#/programs/program-3");
+  expect(within(sources).getByText("Ticket PROJ-31")).toBeInTheDocument();
+  expect(within(sources).queryByText(/0b7c-uuid/)).not.toBeInTheDocument();
+  // Suggestions keep their evidence folded away.
+  expect(within(detail).getByRole("button", { name: "Show details" })).toHaveAttribute("aria-expanded", "false");
+  expect(within(detail).getByRole("link", { name: "Edit first" })).toHaveAttribute("href", "#/memory/note-7");
+
+  await userEvent.click(within(detail).getByRole("button", { name: "Use this lesson" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0].body).toEqual({ status: "active", expected_version: 3, reason: "" });
+});
+
+it("dismisses a suggested lesson", async () => {
+  const note: InboxItem = {
+    type: "knowledge_note",
+    id: "note-8",
+    title: "Lesson",
+    created_at: "2026-12-01T10:00:00Z",
+    meta: { note: { id: "note-8", version: 1, title: "Lesson", body: "Body" }, evidence: [] },
+  };
+  const posts: Record<string, unknown>[] = [];
+  mockFetch((url, init) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: posts.length ? [] : [note] });
+    if (url === "/admin/notes/note-8/status") {
+      posts.push(JSON.parse(String(init?.body)));
+      return jsonResponse({ ok: true });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+  renderPage(<StatefulInbox initialType="knowledge_note" initialId="note-8" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({ status: "rejected" });
+});
+
+it("on a phone, an item opens as its own screen with the decision pinned at the bottom", async () => {
+  installMediaQuery(false);
+  const posts: Record<string, unknown>[] = [];
+  mockFetch((url, init) => {
+    if (url === "/admin/inbox") return jsonResponse({ items: [stuckItem] });
+    if (url === "/admin/workflows/decide") {
+      posts.push(JSON.parse(String(init?.body)));
+      return jsonResponse({ status: "ok" });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  });
+
+  const { container } = renderPage(<StatefulInbox />);
+  await userEvent.click(await screen.findByRole("button", { name: /Finalize code review/ }));
+  const detail = await screen.findByRole("region", { name: /Stuck step detail/ });
+  expect(screen.queryByRole("region", { name: "Inbox items" })).not.toBeInTheDocument();
+  const pinned = container.querySelector(".detail-actions.ibx-pinned") as HTMLElement;
+  expect(pinned).toBeInTheDocument();
+  expect(within(pinned).getByRole("button", { name: "Revise again" })).toBeInTheDocument();
+  expect(within(pinned).getByRole("button", { name: "Accept as is" })).toBeInTheDocument();
+  expect(within(pinned).getByRole("button", { name: "Stop this ticket" })).toBeInTheDocument();
+  // The buttons are only in the pinned bar, not repeated in the box.
+  const box = within(detail).getByRole("region", { name: "Your decision" });
+  expect(within(box).queryByRole("button", { name: "Accept as is" })).toBeNull();
+  await userEvent.click(within(pinned).getByRole("button", { name: "Accept as is" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({ action: "accept" });
+});
+
+it("leaves phone detail closed after the person goes back", async () => {
   installMediaQuery(false);
   mockFetch((url) => {
     if (url === "/admin/inbox") return jsonResponse({ items: inboxItems });
@@ -419,15 +695,16 @@ it("leaves mobile detail closed after the operator closes it", async () => {
   renderPage(<StatefulInbox />);
 
   expect(await screen.findByRole("button", { name: /Tool approval/ })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Back to Inbox" })).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /Tool approval/ }));
-  expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Back to Inbox" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: /Tool approval detail/ })).toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("button", { name: "Close" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back to Inbox" }));
 
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Back to Inbox" })).not.toBeInTheDocument()
   );
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: /detail/i })).not.toBeInTheDocument()
@@ -449,7 +726,7 @@ it("keeps the list visible and retries only detail loading when detail fetch fai
   renderPage(<StatefulInbox initialType="skill_draft" initialId="skill-1" />);
 
   expect(await screen.findByRole("button", { name: /Tool approval/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Workflow gate/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Approve release/ })).toBeInTheDocument();
   expect(await findAlert()).toHaveTextContent("draft storage unavailable");
   expect(screen.getByRole("button", { name: /Skill draft/ })).toBeInTheDocument();
 
@@ -571,7 +848,7 @@ it("shows the resumed workflow stage and surfaces a resume failure", async () =>
 
   renderPage(<StatefulInbox initialType="tool_approval" initialId="approval-2" />);
 
-  expect(await screen.findByText("Resumes workflow wf-1 when you decide.")).toBeInTheDocument();
+  expect(await screen.findByText("When you decide, the waiting workflow step carries on.")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
 
   expect(
@@ -603,7 +880,7 @@ it("reloads with a notice when the approval was already decided in Slack", async
 
   renderPage(<StatefulInbox initialType="tool_approval" initialId="approval-3" />);
 
-  await screen.findByText("Resumes workflow wf-1 when you decide.");
+  await screen.findByText("When you decide, the waiting workflow step carries on.");
   await userEvent.click(screen.getByRole("button", { name: "Reject" }));
 
   expect(
