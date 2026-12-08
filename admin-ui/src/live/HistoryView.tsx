@@ -3,6 +3,8 @@ import { apiFetch } from "../api/client";
 import type { HistoryItem, HistoryResponse } from "../api/types";
 import { StatusPill, type SemanticStatus } from "../components/StatusPill";
 import { Timeline, formatDuration } from "./Timeline";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { SkeletonRows } from "../components/LoadingState";
 
 export const OUTCOME_LABELS: Record<string, string> = {
   merged: "Merged",
@@ -161,6 +163,10 @@ export function HistoryView() {
           {data.total} finished {data.total === 1 ? "run" : "runs"}
           {data.total > data.items.length ? `, showing the newest ${data.items.length}` : ""}.
         </p>
+      )}
+      {!data && !error && <SkeletonRows label="Loading history" rows={5} />}
+      {data && !data.items.length && (
+        <EmptyPanel compact title="No finished runs" description="Nothing finished in this period, or nothing matches these filters." />
       )}
       <ul className="history-list" aria-label="Finished runs">
         {(data?.items || []).map((item) => (

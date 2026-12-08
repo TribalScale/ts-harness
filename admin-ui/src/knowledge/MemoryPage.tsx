@@ -8,6 +8,7 @@ import type {
   MemoryNote,
 } from "../api/types";
 import { Button } from "../components/Button";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { StatusPill, type SemanticStatus } from "../components/StatusPill";
 import { SplitView } from "../layout/SplitView";
@@ -94,7 +95,7 @@ export function MemoryPage({
   const [kind, setKind] = useState<KindFilter>("");
   const [list, setList] = useState<MemoryListResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
-  const [listLoading, setListLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
   const [detail, setDetail] = useState<MemoryDetailResponse | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -256,7 +257,7 @@ export function MemoryPage({
         <PageState kind="stale" title="Notes may be stale" detail={listError} onRetry={() => void loadList()} />
       )}
       {!list && listLoading ? (
-        <PageState kind="loading" title="Loading notes" />
+        <SkeletonRows label="Loading notes" rows={5} rowHeight={56} />
       ) : !list && listError ? (
         <PageState kind="error" title="Could not load notes" detail={listError} onRetry={() => void loadList()} />
       ) : list && notes.length === 0 ? (

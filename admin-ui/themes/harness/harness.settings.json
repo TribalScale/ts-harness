@@ -1,0 +1,187 @@
+{
+  "name": "harness",
+  "like": "neutral",
+  "mode": "both",
+  "settings": [
+    {
+      "thing": "neutral",
+      "value": "#5C5C57",
+      "source": "dial"
+    },
+    {
+      "thing": "accent",
+      "value": "#2451B8",
+      "source": "dial"
+    },
+    {
+      "thing": "success",
+      "value": "#1D6B43",
+      "source": "dial"
+    },
+    {
+      "thing": "warning",
+      "value": "#C2700E",
+      "source": "dial"
+    },
+    {
+      "thing": "danger",
+      "value": "#A8281B",
+      "source": "dial"
+    },
+    {
+      "thing": "--color-background-body",
+      "value": "#F7F7F5",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-background-surface",
+      "value": "#FFFFFF",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-border",
+      "value": "#E4E3DE",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-border-emphasized",
+      "value": "#C9C8C2",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-text-primary",
+      "value": "#1A1A1A",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-text-secondary",
+      "value": "#3D3D39",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-icon-secondary",
+      "value": "#5C5C57",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-accent-muted",
+      "value": "#EAF0FC",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-success-muted",
+      "value": "#E7F4EC",
+      "source": "token",
+      "mode": "light",
+      "note": "no part reads --color-success-muted itself, but --color-syntax-added is built from it, so the change shows wherever that is used (such as diff rows in code blocks)"
+    },
+    {
+      "thing": "--color-text-success",
+      "value": "#1D6B43",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-success-muted",
+      "value": "#1D6B43",
+      "source": "token",
+      "mode": "light",
+      "note": "no part of this Core reads --color-on-success-muted, and no token it feeds is read, so it changes nothing you see now; it is set as asked because a dial writes it too"
+    },
+    {
+      "thing": "--color-warning-muted",
+      "value": "#FDF1E4",
+      "source": "token",
+      "mode": "light",
+      "note": "no part of this Core reads --color-warning-muted, and no token it feeds is read, so it changes nothing you see now; it is set as asked because a dial writes it too"
+    },
+    {
+      "thing": "--color-text-warning",
+      "value": "#9A4A06",
+      "source": "token",
+      "mode": "light",
+      "note": "no part reads --color-text-warning itself, but --color-icon-warning, --color-border-warning are built from it, so the change shows wherever those are used"
+    },
+    {
+      "thing": "--color-on-warning-muted",
+      "value": "#9A4A06",
+      "source": "token",
+      "mode": "light",
+      "note": "no part of this Core reads --color-on-warning-muted, and no token it feeds is read, so it changes nothing you see now; it is set as asked because a dial writes it too"
+    },
+    {
+      "thing": "--color-error-muted",
+      "value": "#FCEBE9",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-error-muted",
+      "value": "#A8281B",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "font",
+      "value": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "source": "dial"
+    },
+    {
+      "thing": "background-color",
+      "value": "#1A3D8F",
+      "source": "property",
+      "on": "button",
+      "when": "variant:primary",
+      "state": "hover",
+      "mode": "light"
+    },
+    {
+      "thing": "background-color",
+      "value": "#1A3D8F",
+      "source": "property",
+      "on": "button",
+      "when": "variant:primary",
+      "state": "active",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-text-accent",
+      "value": "#2451B8",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "info",
+      "value": "#2451B8",
+      "source": "dial"
+    },
+    {
+      "thing": "--color-info-muted",
+      "value": "#EAF0FC",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-on-info-muted",
+      "value": "#1A3D8F",
+      "source": "token",
+      "mode": "light"
+    },
+    {
+      "thing": "--color-skeleton",
+      "value": "#DCDBD5",
+      "source": "token",
+      "mode": "light"
+    }
+  ],
+  "lifted": [],
+  "palette": "be00433a9f3569e8c2132e3c4017e1444379fad2506bc8acee21dccd840c26ec"
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { FileEventDetail } from "../api/types";
 import { KIND_LABELS, eventSummary, eventTime } from "./FileFeed";
+import { LoadingState } from "../components/LoadingState";
 
 function DiffExcerpt({ text }: { text: string }) {
   return (
@@ -46,7 +47,7 @@ export function FileEventPage({ eventId }: { eventId: string }) {
         {error}
       </div>
     );
-  if (!detail) return <p className="muted">Loading…</p>;
+  if (!detail) return <LoadingState label="Loading file change" />;
   const { event, history, failed_checks: failed } = detail;
   return (
     <article className="file-event-page">

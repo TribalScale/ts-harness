@@ -3,6 +3,7 @@ import { apiFetch } from "../api/client";
 import type { SessionSummary, TranscriptHit } from "../api/types";
 import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { useMediaQuery } from "../layout/useMediaQuery";
 import { ChatThread } from "./ChatThread";
@@ -26,6 +27,7 @@ export function ChatPage({
 }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [transcriptQuery, setTranscriptQuery] = useState("");
@@ -45,6 +47,8 @@ export function ChatPage({
       setSessions(data.sessions || []);
     } catch (e: any) {
       setError(String(e.message || e));
+    } finally {
+      setSessionsLoaded(true);
     }
   }, []);
 
@@ -146,7 +150,8 @@ export function ChatPage({
           </button>
         ))}
       </div>
-      {!sessions.length && (
+      {!sessionsLoaded && <SkeletonRows label="Loading conversations" rows={4} rowHeight={64} />}
+      {sessionsLoaded && !sessions.length && (
         <PageState
           kind="empty"
           title="No conversation history"

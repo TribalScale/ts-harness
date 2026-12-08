@@ -27,6 +27,7 @@ import type {
   SessionSummary,
 } from "../api/types";
 import { Button } from "../components/Button";
+import { LoadingState } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { isWorkingActivity } from "./working";
 
@@ -452,6 +453,7 @@ export function ChatThread({
 }) {
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [busy, setBusy] = useState(false);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [programId, setProgramId] = useState("");
   const [activity, setActivity] = useState("");
   const [composerText, setComposerText] = useState("");
@@ -518,6 +520,7 @@ export function ChatThread({
       setMessages([]);
       setProgramId("");
       setActivity("");
+      setTranscriptLoading(false);
       return;
     }
     const adoptedFromSend = pendingSendSession.current === id;
@@ -527,7 +530,10 @@ export function ChatThread({
       setProgramId("");
       setActivity("");
     }
-    void loadMessages(id, { preserveLocal: adoptedFromSend });
+    setTranscriptLoading(!adoptedFromSend);
+    void loadMessages(id, { preserveLocal: adoptedFromSend }).finally(() => {
+      if (activeSession.current === id) setTranscriptLoading(false);
+    });
   }, [sessionId]);
 
   useEffect(() => {
@@ -748,6 +754,7 @@ export function ChatThread({
               <PageState kind="empty" title={emptyTitle} detail={emptyDetail} />
             </div>
           )}
+          {transcriptLoading && messages.length === 0 && <LoadingState label="Loading conversation" />}
           <ThreadPrimitive.Root>
             <ThreadPrimitive.Viewport
               className="chat-thread"

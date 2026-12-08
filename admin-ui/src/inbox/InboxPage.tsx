@@ -16,6 +16,8 @@ import {
   SkillDraftRevisionDiffs,
 } from "./SkillDraftFiles";
 import { ActionButton } from "./ActionButton";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { LoadingState, SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { useMediaQuery } from "../layout/useMediaQuery";
 import { publishInboxCount } from "../layout/inboxCount";
@@ -298,7 +300,7 @@ export function InboxPage({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ title: string; detail: string } | null>(null);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [listLoading, setListLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [guidance, setGuidance] = useState("");
@@ -1158,11 +1160,11 @@ export function InboxPage({
         <PageState kind="stale" title="Inbox may be stale" detail={listError} onRetry={() => void load()} />
       )}
       {listLoading && items.length === 0 ? (
-        <PageState kind="loading" title="Loading inbox" />
+        <SkeletonRows label="Loading inbox" rows={4} rowHeight={72} />
       ) : listError && items.length === 0 ? (
         <PageState kind="error" title="Could not load inbox" detail={listError} onRetry={() => void load()} />
       ) : visible.length === 0 ? (
-        <p className="ibx-empty">Nothing here right now.</p>
+        <EmptyPanel compact title="Nothing here right now." description="New decisions and suggestions show up here." />
       ) : (
         <>
           {grouped.now.length > 0 && (
@@ -1187,6 +1189,9 @@ export function InboxPage({
   function renderDetail() {
     if (!selectedType || !selectedId) {
       return <PageState kind="empty" title="Select an item" detail="Choose something from the list to review it." />;
+    }
+    if ((!selectedItem || !selectedView) && listLoading) {
+      return <LoadingState label="Loading item" />;
     }
     if (!selectedItem || !selectedView) {
       return <PageState kind="empty" title="Item unavailable" detail="This item is not available for your current role." />;

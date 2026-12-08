@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiFetch } from "../api/client";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EmptyPanel } from "../components/EmptyPanel";
 import { PageState } from "../components/PageState";
 import { SplitView } from "../layout/SplitView";
 import type { ChildJoinState } from "./CompositionSections";
@@ -552,7 +553,7 @@ export function WorkflowBuilderPage({
 
   let detail;
   if (route.kind === "library") {
-    detail = <div className="empty">Select a workflow definition or create a draft.</div>;
+    detail = <EmptyPanel title="Select a workflow definition" description="Pick one from the list, or create a draft." />;
   } else if (loading || !currentDefinition || !graph) {
     detail = error ? (
       <PageState kind="error" title="Could not load workflow" detail={error} />

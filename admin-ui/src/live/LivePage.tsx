@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { LiveItem, LiveResponse } from "../api/types";
+import { LoadingState } from "../components/LoadingState";
 import type { SemanticStatus } from "../components/StatusPill";
 import { HistoryView } from "./HistoryView";
 import { MetricsView } from "./MetricsView";
@@ -105,6 +106,7 @@ export function LivePage({
           An admin resumes it on the <a href="#/system">System page</a>.
         </div>
       )}
+      {tab === "now" && !data && !error && <LoadingState label="Loading live work" size="page" />}
       {tab === "now" && data && <NowView data={data} onChanged={() => void load()} />}
     </div>
   );

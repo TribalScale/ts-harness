@@ -2,3 +2,9 @@
 playwright-report/
 test-results/
 blob-report/
+
+# Astryx theme editor previews (regenerate with `npx astryx experimental theme editor show <theme> --png`)
+themes/*/*.png
+themes/*/preview*.html
+themes/*/sheet*.html
+themes/*/*.pictures.json

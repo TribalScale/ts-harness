@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
+import { LoadingState } from "../components/LoadingState";
 
 /** What an approval gate asks a human to approve (GET /admin/workflows/gate-review). */
 export type GateReviewData = {
@@ -196,7 +197,7 @@ export function GateReview({ taskId }: { taskId: string }) {
     <section className="gate-review" aria-label="What you are approving">
       <h4>What you are approving</h4>
       {error && <p className="error">{error}</p>}
-      {!review && !error && <p className="muted">Loading…</p>}
+      {!review && !error && <LoadingState label="Loading review" />}
       {review && <GateReviewBody review={review} />}
     </section>
   );

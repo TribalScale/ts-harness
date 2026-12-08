@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
 import {
@@ -96,7 +97,7 @@ export function ProgramDefinitionLibrary({
           )}
         </div>
       </div>
-      {loading && !definitions.length && <PageState kind="loading" title="Loading program definitions" />}
+      {loading && !definitions.length && <SkeletonRows label="Loading program definitions" rows={4} rowHeight={56} />}
       {!loading && !definitions.length && !error && (
         <PageState
           kind="empty"
