@@ -52,19 +52,25 @@ describe("Live page", () => {
     expect(await screen.findByText("PROJ-4")).toBeInTheDocument();
     const capacity = screen.getByLabelText("Coding capacity");
     expect(capacity).toHaveTextContent("2 of 3 coding jobs running");
-    expect(capacity).toHaveTextContent("1 waiting for you");
+    expect(capacity).toHaveTextContent("1 queued");
+    expect(capacity).toHaveTextContent("2 tickets in progress");
+    expect(screen.getByLabelText("Summary")).toHaveTextContent("1waiting for you");
     expect(screen.getByText("Waiting for you")).toBeInTheDocument();
+    // The primary action opens the Inbox item; the rest are on the expanded row.
+    expect(screen.getByRole("link", { name: "Decide" })).toHaveAttribute("href", "#/inbox/stuck_step/t9");
+    await user.click(screen.getByRole("button", { name: "Show steps for PROJ-4" }));
     expect(screen.getByRole("link", { name: "Decide in Inbox" })).toHaveAttribute("href", "#/inbox/stuck_step/t9");
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(posted[0]).toContain('"action":"retry"');
     expect(posted[0]).toContain('"task_id":"t9"');
     // The running ticket's card breaks its coding run into phases.
+    await user.click(screen.getByRole("button", { name: "Show steps for PROJ-3" }));
     const run = screen.getByLabelText("Current coding run");
-    expect(run).toHaveTextContent("on Opus");
-    expect(run).toHaveTextContent("Coding5 m 20 s");
+    expect(run).toHaveTextContent("Attempt 2 on Opus");
+    expect(run).toHaveTextContent("Writing code5 m 20 s");
     expect(run).toHaveTextContent("Running tests1 m 15 s");
-    // The pre-push phase lists its own timed steps instead of one 11-minute "Pre-push review".
-    expect(run).toHaveTextContent("Pre-push review11 m 40 s");
+    // The pre-push phase lists its own timed steps instead of one 11-minute block.
+    expect(run).toHaveTextContent("Checking its own work11 m 40 s");
     expect(run).not.toHaveTextContent("11 m 40 s · fixing");
     const steps = within(run).getAllByRole("listitem").filter((li) => li.className.includes("story-step"));
     expect(steps.map((li) => li.textContent)).toEqual([
@@ -77,9 +83,11 @@ describe("Live page", () => {
     const story = await screen.findByLabelText("What happened");
     expect(story).toHaveTextContent("Revision 4");
     expect(story).toHaveTextContent("Opus · 12 m 47 s · $2.19");
-    expect(story).toHaveTextContent("Setup 50 s · Coding 5 m 50 s · Running tests 4 m 52 s · Pre-push review 1 m 04 s · Push 3 s");
+    expect(story).toHaveTextContent(
+      "Setting up 50 s · Writing code 5 m 50 s · Running tests 4 m 52 s · Checking its own work 1 m 04 s · Pushing the changes 3 s",
+    );
     expect(story).toHaveTextContent("Pre-push review: found and fixed 1 blocking issue");
-    expect(story).toHaveTextContent("Pre-push review: reviewing (round 1) 40 s · fixing 1 review finding 24 s");
+    expect(story).toHaveTextContent("Checking its own work: reviewing (round 1) 40 s · fixing 1 review finding 24 s");
     expect(story).toHaveTextContent("src/a.ts:4");
     expect(within(story).queryByText("Third finding")).not.toBeInTheDocument();
     await user.click(within(story).getByRole("button", { name: "Show 1 more" }));

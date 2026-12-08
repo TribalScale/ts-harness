@@ -111,6 +111,27 @@ class TicketStoryTests(unittest.TestCase):
         self.assertEqual(totals["review"], 60)  # the reviewer's own step only
         self.assertEqual(story()["cost_usd"], 1.5)
 
+    def test_where_the_time_went_in_plain_words(self):
+        split = {row["key"]: row["seconds"] for row in story()["time_split"]}
+        # Finished run: its phases (push counts as code); running run: done phases plus the current one.
+        # Testing adds CI (2 m); review adds the code review step (1 m); waiting is the coding-slot
+        # queue (30 s + 1 m) and the 47-minute wait for a person.
+        self.assertEqual(split, {"setup": 55, "code": 1203, "testing": 800, "review": 180, "waiting": 90 + 47 * 60})
+        labels = [row["label"] for row in story()["time_split"]]
+        self.assertEqual(labels, ["Setting up", "Writing code", "Testing", "Review", "Waiting"])
+        self.assertAlmostEqual(sum(row["share"] for row in story()["time_split"]), 1, places=2)
+
+    def test_a_run_without_phase_timings_counts_as_writing_code(self):
+        split = ts.time_split([{"kind": "coding", "status": "ok", "seconds": 300}], {}, None)
+        self.assertEqual(split, [{"key": "code", "label": "Writing code", "seconds": 300, "share": 1.0}])
+
+    def test_the_story_carries_the_ticket_title(self):
+        memory = MagicMock()
+        memory.list_coding_jobs.return_value = []
+        listed = tasks()
+        listed[0] = {**listed[0], "input": {"work_order_id": "PROJ-6", "work_order_body": "# PROJ-6 Preview a plan\n\nBody"}}
+        self.assertEqual(ts.ticket_story(memory, {"id": "wf-1", "tasks": listed}, now=NOW)["title"], "Preview a plan")
+
     def test_lost_jobs_show_as_failed_attempts(self):
         memory = MagicMock()
         lost = {"id": "j0", "task_id": "dev1", "status": "lost", "created_at": at(119.9), "started_at": at(119.8),

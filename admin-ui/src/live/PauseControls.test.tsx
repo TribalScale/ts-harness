@@ -43,12 +43,15 @@ describe("Pause and resume", () => {
     expect(screen.getByText(/Paused by alice@example.com/)).toBeInTheDocument();
     expect(screen.getByText(/waiting on design/)).toBeInTheDocument();
     expect(screen.getByLabelText("Coding capacity")).toHaveTextContent("1 paused");
+    // The ticket's actions are on its expanded row.
+    await user.click(screen.getByRole("button", { name: "Show steps for PROJ-7" }));
     await user.click(screen.getByRole("button", { name: "Resume PROJ-7" }));
     expect(posted[0].url).toBe("/admin/resume");
     expect(posted[0].body).toContain('"workflow_id":"wf-PROJ-7"');
     expect(posted[0].body).toContain('"scope":"ticket"');
     expect(await screen.findByText(/picked up where it stopped/)).toBeInTheDocument();
     // The other ticket can be paused, with an optional reason.
+    await user.click(screen.getByRole("button", { name: "Show steps for PROJ-8" }));
     await user.click(screen.getByRole("button", { name: "Pause PROJ-8" }));
     await user.type(screen.getByLabelText("Reason for pausing PROJ-8 (optional)"), "freeze");
     await user.click(screen.getByRole("button", { name: "Confirm pause" }));

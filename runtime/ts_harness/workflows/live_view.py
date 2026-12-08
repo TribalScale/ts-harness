@@ -3,6 +3,11 @@
 * :func:`live` lists every running ticket or work order across running programs: its current
   step, how long it has been there, who it is waiting on (the agent, CI, or you), the coding
   job's latest output, and the coding capacity in use.
+  Each item also carries what the Live page's Now tab shows in plain words: the ticket's own
+  ``title``, its ``health`` (``you``, ``paused``, ``loop``, ``queued`` or ``ok``, see
+  :func:`health`), the ``stage`` of the five-step progress bar (Building, Testing, Code review,
+  QA, Merge), a one-line ``status_line`` and its ``attempt`` number with the revision counts
+  behind it. :func:`live` adds the runs that finished in the last day and the tickets next in line.
 * :func:`program_board` shows one program's queue: each ticket's column (waiting on blockers,
   ready, coding, in review, waiting for you, done), its blockers, a per-step timeline, and
   totals of where the time went.
@@ -14,7 +19,8 @@ at its last update when it stopped, or now while it is still going.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ts_harness.workflows import phase_activity as pa
@@ -140,6 +146,231 @@ def _current_since(summary: dict[str, Any], bars: list[dict[str, Any]]) -> str:
     return open_bars[-1]["start"] if open_bars else ""
 
 
+# --- the Now tab: title, health, stage and a plain status line -----------------------------------
+
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\[[0-9;]{1,8}m")
+
+
+def strip_ansi(text: Any) -> str:
+    """Terminal colour codes out (``ESC[0m``, and the bare ``[0m`` left when the escape byte was lost)."""
+    return _ANSI.sub("", str(text or ""))
+
+
+def _by_created(tasks: list[dict[str, Any]], *, reverse: bool = False) -> list[dict[str, Any]]:
+    return sorted(tasks, key=lambda t: str(t.get("created_at") or ""), reverse=reverse)
+
+
+def ticket_title(tasks: list[dict[str, Any]]) -> str:
+    """The ticket's own title: ``ticket_title`` from the prepare step, else the first heading of
+    its work order (``# PROJ-3 Preview a plan`` reads "Preview a plan"). Empty when unknown."""
+    ordered = _by_created(tasks)
+    for task in ordered:
+        for data in (task.get("output"), task.get("input")):
+            if isinstance(data, dict) and str(data.get("ticket_title") or "").strip():
+                return str(data["ticket_title"]).strip()[:200]
+    for task in ordered:
+        for data in (task.get("output"), task.get("input")):
+            if not isinstance(data, dict) or not data.get("work_order_body"):
+                continue
+            key = str(data.get("work_order_id") or data.get("jira_issue_key") or "").strip()
+            for line in str(data["work_order_body"]).splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if not line.startswith("#"):
+                    break
+                title = line.lstrip("#").strip()
+                if key and title.lower().startswith(key.lower()):
+                    title = title[len(key):]
+                title = title.lstrip(" :-–—·").strip()
+                if title:
+                    return title[:200]
+                break
+    return ""
+
+
+STAGES = ("Building", "Testing", "Code review", "QA", "Merge")
+STEP_STAGES = {"await_pr_checks": 1, "review_precheck": 2, "code_review": 2, "finalize_code_review": 2, "qa_gate": 3,
+               "ensure_fresh": 4, "await_human_merge": 4, "close_ticket": 4, "prepare_ticket_delivery": 0}
+PHASE_STAGES = {"setup": 0, "coding": 0, "verification": 1, "review": 1, "push": 1}
+PHASE_WORDS = {"setup": "Setting up", "coding": "Writing code", "verification": "Running tests",
+               "review": "Checking its own work", "push": "Pushing the changes"}
+GATE_NAMES = {"finalize_code_review": "Code review", "qa_gate": "QA"}
+# "Going in circles" (see circling): the same gate blocked on the same point LOOP_REPEATS times in
+# a row, or the ticket reached LOOP_ATTEMPTS coding attempts and the latest verdict still blocked it.
+LOOP_REPEATS = 3
+LOOP_ATTEMPTS = 6
+# Waiting for a person at least this long reads as urgent on the Live page (the console uses the same number).
+LONG_WAIT_SECONDS = 3600
+
+
+def _coding_step(tasks: list[dict[str, Any]]) -> str:
+    return next((str(t.get("step_name") or "") for t in _by_created(tasks) if t.get("agent_id") == pa.CODING_AGENT), "")
+
+
+def stage(summary: dict[str, Any], *, attempt: int) -> int:
+    """Index into ``STAGES`` of where the ticket is now; ``-1`` before its first coding run starts."""
+    current = str(summary.get("current_step") or "")
+    job = summary.get("coding_job") if isinstance(summary.get("coding_job"), dict) else None
+    if current in STEP_STAGES:
+        return STEP_STAGES[current]
+    if job is not None:
+        if job.get("status") == "queued":
+            return -1 if attempt <= 1 else 0
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        return PHASE_STAGES.get(str(progress.get("phase") or ""), 0)
+    if "qa" in current:
+        return 3
+    if "review" in current:
+        return 2
+    if "merge" in current:
+        return 4
+    return 0
+
+
+def _attempt_of(task: dict[str, Any], coding_runs: list[dict[str, Any]]) -> int:
+    created = str(task.get("created_at") or "")
+    return sum(1 for run in coding_runs if str(run.get("created_at") or "") <= created)
+
+
+def _and_list(values: list[int]) -> str:
+    text = [str(v) for v in values]
+    return text[0] if len(text) == 1 else f"{', '.join(text[:-1])} and {text[-1]}"
+
+
+def circling(tasks: list[dict[str, Any]], *, attempt: int) -> dict[str, Any] | None:
+    """Why the ticket is going in circles, or None. Two rules:
+
+    * the same gate (code review or QA) gave ``LOOP_REPEATS`` blocking verdicts in a row on the
+      same point: a finding of the latest verdict matches one in each earlier verdict, the way
+      guided revisions match findings (the feedback text when there are no findings);
+    * the ticket is on attempt ``LOOP_ATTEMPTS`` or later and the latest gate verdict blocked it.
+    """
+    from ts_harness.workflows import revision_guidance as rg
+
+    coding_step = _coding_step(tasks)
+    if not coding_step:
+        return None
+    ordered = _by_created(tasks)
+    coding_runs = [t for t in ordered if t.get("step_name") == coding_step]
+    newest_at, newest_block = "", ""
+    for gate, name in GATE_NAMES.items():
+        rounds = {str(r.get("task_id") or ""): r for r in rg.review_rounds(tasks, gate)}
+        verdicts = [t for t in ordered if t.get("step_name") == gate
+                    and (t.get("status") == "succeeded" or str(t.get("id") or "") in rounds)]
+        if verdicts and str(verdicts[-1].get("created_at") or "") >= newest_at:
+            newest_at = str(verdicts[-1].get("created_at") or "")
+            newest_block = name if str(verdicts[-1].get("id") or "") in rounds else ""
+        last = verdicts[-LOOP_REPEATS:]
+        if len(last) < LOOP_REPEATS or any(str(t.get("id") or "") not in rounds for t in last):
+            continue
+        picked = [rounds[str(t.get("id") or "")] for t in last]
+        latest, earlier = picked[-1], picked[:-1]
+        if latest["findings"]:
+            same = any(all(any(rg._same_finding(item, old) for old in past["findings"]) for past in earlier)
+                       for item in latest["findings"])
+        else:
+            same = all(rg._similar(latest["feedback"], past["feedback"], 0.4) for past in earlier)
+        if same:
+            attempts = sorted({_attempt_of(t, coding_runs) for t in last})
+            return {"rule": "same_point", "gate": name,
+                    "reason": f"{name} raised the same point in attempts {_and_list(attempts)}",
+                    "short": f"Attempt {attempt} on the same {name.lower() if name != 'QA' else 'QA'} point"}
+    if attempt >= LOOP_ATTEMPTS and newest_block:
+        who = newest_block.lower() if newest_block != "QA" else "QA"
+        return {"rule": "attempts", "gate": newest_block,
+                "reason": f"{attempt} attempts so far and {who} still sends it back",
+                "short": f"Attempt {attempt}, still sent back by {who}"}
+    return None
+
+
+def attempt_detail(tasks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The numbers behind the attempt: revisions for review and QA findings (with the automatic
+    ceiling), revisions for failed checks, and coding runs a person approved past the limit."""
+    from ts_harness.workflows.revision_triage import MAX_TOTAL_REVISIONS, total_revisions
+
+    coding_step = _coding_step(tasks)
+    if not coding_step:
+        return {"review_revisions": 0, "check_revisions": 0, "revision_ceiling": MAX_TOTAL_REVISIONS, "person_runs": 0}
+    runs = [t for t in tasks if t.get("step_name") == coding_step and t.get("status") != "cancelled"]
+    granted = sorted(str(t.get("created_at") or "") for t in runs
+                     if isinstance(t.get("input"), dict) and t["input"].get("_revision_grant"))
+    person_runs = sum(1 for t in runs if granted and str(t.get("created_at") or "") >= granted[0])
+    checks = sum(1 for t in runs if isinstance(t.get("input"), dict) and t["input"].get("_revision_budget") == "checks")
+    return {"review_revisions": total_revisions(tasks, coding_step), "check_revisions": checks,
+            "revision_ceiling": MAX_TOTAL_REVISIONS, "person_runs": person_runs}
+
+
+def health(who: str, loop: dict[str, Any] | None) -> str:
+    """``you`` when a step waits for a person (a decision, an approval, the merge, a stuck or
+    failed step); ``paused``; ``loop`` when it is going in circles (:func:`circling`); ``queued``
+    while it waits for a coding slot; ``ok`` (on track) otherwise."""
+    if who == "you":
+        return "you"
+    if who == "paused":
+        return "paused"
+    if loop:
+        return "loop"
+    if who == "queue":
+        return "queued"
+    return "ok"
+
+
+def _decision_reason(task: dict[str, Any] | None) -> str:
+    from ts_harness.workflows.ticket_story import WAIT_REASONS
+    from ts_harness.workflows.work_order_waves import HUMAN_DECISION_KEY
+
+    data = (task or {}).get("input") if isinstance((task or {}).get("input"), dict) else {}
+    waiting = data.get(HUMAN_DECISION_KEY) if isinstance(data.get(HUMAN_DECISION_KEY), dict) else {}
+    return WAIT_REASONS.get(str(waiting.get("reason") or ""), "")
+
+
+def _with_loop(loop: dict[str, Any] | None, line: str) -> str:
+    return f"{loop['short']} · {line[:1].lower()}{line[1:]}" if loop else line
+
+
+def status_line(summary: dict[str, Any], tasks: list[dict[str, Any]], *, state_of_health: str,
+                loop: dict[str, Any] | None) -> str:
+    """One plain line for the collapsed row: what is happening, without step ids or tool names."""
+    current_step = str(summary.get("current_step") or "")
+    state = str(summary.get("state") or "")
+    job = summary.get("coding_job") if isinstance(summary.get("coding_job"), dict) else None
+    label = GATE_NAMES.get(current_step) or pa.STEP_LABELS.get(current_step, current_step.replace("_", " "))
+    nice = label[:1].upper() + label[1:] if label else "A step"
+    if state_of_health == "paused":
+        return state or "Paused"
+    if state_of_health == "you":
+        if current_step == "await_human_merge" or state == "Ready to merge":
+            return "Ready to merge; waiting for you to merge the pull request"
+        if state.startswith("Waiting for approval"):
+            return f"{nice} is waiting for your approval"
+        current = next((t for t in _by_created(tasks, reverse=True) if str(t.get("step_name") or "") == current_step), None)
+        reason = _decision_reason(current)
+        if reason:
+            return f"{reason[:1].upper()}{reason[1:]}; needs your decision"
+        if summary.get("kind") == "failed":
+            return f"{nice} failed; needs your decision"
+        return f"{nice} needs your decision"
+    if state_of_health == "queued":
+        return "Waiting for a free builder; starts when one is free"
+    if job is not None and job.get("status") != "queued":
+        progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+        phase = PHASE_WORDS.get(str(progress.get("phase") or ""), "Writing code" if progress else "Starting the coding run")
+        detail = strip_ansi(progress.get("detail") or "").strip()
+        return _with_loop(loop, f"{phase} · {detail}" if detail else phase)
+    if "refreshing the branch" in state:
+        return "Updating the branch with the latest changes"
+    if current_step == "await_pr_checks":
+        return "Waiting for the pull request checks"
+    if current_step == "ensure_fresh":
+        return "Making sure the branch is up to date"
+    if current_step in GATE_NAMES or current_step in {"code_review", "review_precheck"}:
+        return _with_loop(loop, f"{GATE_NAMES.get(current_step, 'Code review')} in progress")
+    if state.startswith("OpenCode"):
+        return _with_loop(loop, "Writing code")
+    return state.replace("OpenCode", "The coding agent") if state else "In progress"
+
+
 def item_view(memory: Any, workflow: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
     """One ticket or work order: the phase-activity summary plus timing and who it waits on."""
     now = now or datetime.now(timezone.utc)
@@ -155,11 +386,30 @@ def item_view(memory: Any, workflow: dict[str, Any], *, now: datetime | None = N
     key = next((str((t.get("input") or {}).get("jira_issue_key") or "") for t in tasks
                 if isinstance(t.get("input"), dict) and (t.get("input") or {}).get("jira_issue_key")), "")
     automatic = sum(1 for t in tasks if isinstance(t.get("input"), dict) and (t["input"].get("_auto_grant") or t["input"].get("_guided")))
+    job = summary.get("coding_job")
+    if isinstance(job, dict):
+        job["last_output"] = strip_ansi(job.get("last_output"))
+        if isinstance(job.get("progress"), dict) and job["progress"].get("detail"):
+            job["progress"] = {**job["progress"], "detail": strip_ansi(job["progress"]["detail"])}
+    who = waiting_on(summary)
+    attempt = int(summary.get("revisions") or 0) + 1 if _coding_step(tasks) else 0
+    finished = who == "done" or summary.get("kind") == "failed" and not running
+    loop = None if finished else circling(tasks, attempt=attempt)
+    state_of_health = "ok" if finished else health(who, loop)
+    at_stage = stage(summary, attempt=attempt)
     return {
         **{k: summary[k] for k in ("workflow_id", "workflow_type", "label", "state", "kind", "current_step",
                                    "revisions", "pr_url", "stuck_task_id", "coding_job")},
         "jira_issue_key": key,
-        "waiting_on": waiting_on(summary),
+        "title": ticket_title(tasks),
+        "waiting_on": who,
+        "health": state_of_health,
+        "health_reason": (loop or {}).get("reason", ""),
+        "stage": at_stage,
+        "stage_label": STAGES[at_stage] if at_stage >= 0 else "",
+        "status_line": "" if finished else status_line(summary, tasks, state_of_health=state_of_health, loop=loop),
+        "attempt": attempt,
+        "attempt_detail": attempt_detail(tasks),
         "in_step_since": since,
         "in_step_seconds": int((now - _parse(since)).total_seconds()) if _parse(since) else 0,
         "started_at": _iso(started),
@@ -267,7 +517,105 @@ def live(memory: Any, *, tenant_id: str = "default", allowed: Any = None, now: d
     order = {"you": 0, "paused": 1, "agent": 2, "ci": 3, "queue": 4, "done": 5}
     items.sort(key=lambda item: (order.get(item["waiting_on"], 6), -item["in_step_seconds"]))
     return {"generated_at": _iso(now), "items": items, "capacity": coding_capacity(memory),
-            "paused": pause.global_entry(state)}
+            "paused": pause.global_entry(state),
+            "finished": _safe(lambda: finished_recently(memory, tenant_id=tenant_id, allowed=allowed, now=now)),
+            # Shown when nothing is being built, so only read then (it reads every started ticket).
+            "up_next": [] if items else _safe(lambda: up_next(memory, programs, allowed=allowed, started=items))}
+
+
+def _safe(build: Any) -> list[dict[str, Any]]:
+    """Extras on the Live page never break it: an empty list when they cannot be read."""
+    try:
+        return list(build())
+    except Exception:  # noqa: BLE001
+        return []
+
+
+FINISHED_LIMIT = 30
+UP_NEXT_LIMIT = 5
+
+
+def finished_recently(memory: Any, *, tenant_id: str = "default", allowed: Any = None,
+                      now: datetime | None = None, hours: int = 24) -> list[dict[str, Any]]:
+    """Tickets and work orders that finished in the last ``hours``, newest first: key, title, how it
+    ended and when. The console keeps those finished today in the viewer's time zone."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=hours)
+    programs = (memory.list_programs(tenant_id=tenant_id, limit=200) or {}).get("programs") or []
+    rows: list[dict[str, Any]] = []
+    for program in programs:
+        program_id = str(program.get("id") or "")
+        updated = _parse(program.get("updated_at"))
+        if not program_id or (updated and updated < cutoff):
+            continue
+        if allowed is not None and not allowed(program_id):
+            continue
+        for record in _program_items(memory, program_id, running_only=False):
+            if str(record.get("status") or "") in {"running", "pending", ""}:
+                continue
+            stamp = _parse(record.get("completed_at") or record.get("updated_at"))
+            if stamp and stamp < cutoff:
+                continue  # the listing says it ended earlier: skip reading it
+            workflow = _workflow(memory, str(record["id"]))
+            tasks = [t for t in workflow.get("tasks") or [] if isinstance(t, dict)]
+            ended = outcome(workflow, tasks)
+            finished = _parse(ended["finished_at"])
+            if not finished or finished < cutoff or ended["outcome"] == "replaced":
+                continue  # a replaced run has a newer attempt, shown on its own
+            key = next((str(_input_of(t).get("jira_issue_key") or "") for t in tasks if _input_of(t).get("jira_issue_key")), "")
+            rows.append({"workflow_id": str(workflow.get("id") or record["id"]), "program_id": program_id,
+                         "jira_issue_key": key, "label": pa.summarize_workflow(workflow)["label"],
+                         "title": ticket_title(tasks), "outcome": ended["outcome"], "finished_at": ended["finished_at"],
+                         "pr_url": pa._pr_url(tasks)})
+    rows.sort(key=lambda row: row["finished_at"], reverse=True)
+    return rows[:FINISHED_LIMIT]
+
+
+def _input_of(task: dict[str, Any]) -> dict[str, Any]:
+    return task.get("input") if isinstance(task.get("input"), dict) else {}
+
+
+def program_artifacts(program: dict[str, Any]) -> dict[str, Any]:
+    """The program's ``metadata.artifacts`` (stored as JSON text or a dict), or ``{}``."""
+    meta = program.get("metadata") if isinstance(program, dict) else None
+    if isinstance(meta, str):
+        import json
+
+        try:
+            meta = json.loads(meta)
+        except ValueError:
+            meta = {}
+    meta = meta if isinstance(meta, dict) else {}
+    return meta.get("artifacts") if isinstance(meta.get("artifacts"), dict) else {}
+
+
+def up_next(memory: Any, programs: list[dict[str, Any]], *, allowed: Any = None,
+            started: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Tickets in running programs' queues that have not started yet, in queue order (key and program)."""
+    running_keys = {str(item.get("jira_issue_key") or "") for item in started or []}
+    found: list[dict[str, Any]] = []
+    for program in programs:
+        program_id = str(program.get("id") or "")
+        if not program_id or (allowed is not None and not allowed(program_id)):
+            continue
+        record = memory.get_program(program_id) or {}
+        artifacts = program_artifacts(record.get("program") if isinstance(record.get("program"), dict) else {})
+        keys = [str(k) for k in artifacts.get("jira_issue_keys") or [] if k]
+        if not keys:
+            continue
+        done = {str(k) for k in artifacts.get("completed_jira_issue_keys") or []}
+        seen = set()
+        for item in _program_items(memory, program_id, running_only=False):
+            tasks = [t for t in _workflow(memory, str(item["id"])).get("tasks") or [] if isinstance(t, dict)]
+            seen.update(str(_input_of(t).get("jira_issue_key") or "") for t in tasks)
+        label = str(program.get("display_name") or program.get("summary") or program_id)[:120]
+        for key in keys:
+            if key in done or key in running_keys or key in seen:
+                continue
+            found.append({"jira_issue_key": key, "program_id": program_id, "program_label": label})
+            if len(found) >= UP_NEXT_LIMIT:
+                return found
+    return found
 
 
 def _column(view: dict[str, Any] | None, *, done: bool, blocked_by: list[str]) -> str:
@@ -292,17 +640,8 @@ def program_board(memory: Any, program_id: str, *, jira: Any = None, now: dateti
     """The program's queue as a board, each item's timeline, and totals of where the time went."""
     now = now or datetime.now(timezone.utc)
     program = (memory.get_program(program_id) or {}).get("program") or {}
-    meta = program.get("metadata")
-    if isinstance(meta, str):
-        import json
-
-        try:
-            meta = json.loads(meta)
-        except ValueError:
-            meta = {}
-    meta = meta if isinstance(meta, dict) else {}
-    artifacts = meta.get("artifacts") if isinstance(meta.get("artifacts"), dict) else {}
-    keys = [str(k) for k in artifacts.get("jira_issue_keys") or []]
+    artifacts = program_artifacts(program)
+    keys =[str(k) for k in artifacts.get("jira_issue_keys") or []]
     completed = {str(k) for k in artifacts.get("completed_jira_issue_keys") or []}
     views: dict[str, dict[str, Any]] = {}
     attempts: dict[str, list[dict[str, Any]]] = {}
@@ -356,7 +695,7 @@ def program_board(memory: Any, program_id: str, *, jira: Any = None, now: dateti
             for bar in run.get("timeline") or []:
                 totals[bar["category"]] = totals.get(bar["category"], 0) + bar["seconds"]
         earlier = list(reversed(attempts.get(key, [])[:-1]))
-        items.append({"key": key, "title": titles.get(key, (view or {}).get("label", "")), "column": column,
+        items.append({"key": key, "title": titles.get(key) or (view or {}).get("title") or (view or {}).get("label", ""), "column": column,
                       "blocked_by": blockers.get(key, []), "item": view, "attempts": earlier})
     total = sum(totals.values()) or 1
     return {

@@ -145,7 +145,7 @@ Covered:
 
 - **Inbox**: the list; open a gate and approve; open a stuck step and revise with guidance;
   cancel a chat proposal.
-- **Live**: a card with the current run's phase breakdown; **Details** opens the ticket story;
+- **Live**: a ticket row with its health; expanding it shows the current run's phase breakdown; **Details** opens the ticket story;
   findings **Show more**.
 - **System Settings → Identity**: add a GitHub login mapping row and remove it (each change is saved through **Validate**, which writes the settings draft).
 

@@ -363,7 +363,7 @@ def _decision_events(tasks: list[dict[str, Any]], now: datetime) -> list[dict[st
             if isinstance(action, dict) and action.get("action"):
                 verb = {"retry": "ran it again", "revise": "sent it back with guidance",
                         "override": "overrode the blocking review findings"}.get(str(action["action"]), str(action["action"]))
-                events.append({"at": str(action.get("at") or ""), "kind": "decision", "title": f"Arbiter {verb}",
+                events.append({"at": str(action.get("at") or ""), "kind": "decision", "title": f"The harness {verb}",
                                "subtitle": str(action.get("reason") or "")[:400], "status": "ok"})
         waiting = data.get(HUMAN_DECISION_KEY) if isinstance(data.get(HUMAN_DECISION_KEY), dict) else None
         events.extend(_pause_events(task, now))
@@ -459,6 +459,39 @@ def _totals(events: list[dict[str, Any]], bars: list[dict[str, Any]], by_id: dic
     return {key: value for key, value in totals.items() if value}
 
 
+SPLIT_LABELS = {"setup": "Setting up", "code": "Writing code", "testing": "Testing", "review": "Review",
+                "waiting": "Waiting"}
+# A coding run's phases (from the worker) and where each counts in the split.
+PHASE_SPLIT = {"setup": "setup", "coding": "code", "push": "code", "verification": "testing", "review": "review"}
+
+
+def time_split(events: list[dict[str, Any]], totals: dict[str, int], run: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Where the time went in plain words, for the Live page's bar: setting up, writing code,
+    testing (the run's tests and CI), review (the run's own pre-push review, code review, QA) and
+    waiting (for a coding slot, for a person, paused). A run without phase timings counts as code."""
+    split = {key: 0.0 for key in SPLIT_LABELS}
+    for event in events:
+        if event.get("kind") != "coding":
+            continue
+        split["waiting"] += float(event.get("queued_seconds") or 0)
+        phases = event.get("phases") if isinstance(event.get("phases"), dict) else None
+        if event.get("status") == "running" and run and run.get("title") == event.get("title"):
+            phases = {**(run.get("done") or {})}
+            if run.get("phase"):
+                phases[run["phase"]] = float(phases.get(run["phase"]) or 0) + float(run.get("phase_seconds") or 0)
+        if phases:
+            for phase, seconds in phases.items():
+                split[PHASE_SPLIT.get(str(phase), "code")] += float(seconds or 0)
+        else:
+            split["code"] += float(event.get("seconds") or 0)
+    split["testing"] += totals.get("ci", 0)
+    split["review"] += totals.get("review", 0) + totals.get("qa", 0)
+    split["waiting"] += totals.get("you", 0) + totals.get("paused", 0)  # queue time is counted per run above
+    whole = sum(split.values()) or 1
+    return [{"key": key, "label": SPLIT_LABELS[key], "seconds": int(round(seconds)), "share": round(seconds / whole, 3)}
+            for key, seconds in split.items() if seconds >= 1]
+
+
 def ticket_story(memory: Any, workflow: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     tasks = [t for t in workflow.get("tasks") or [] if isinstance(t, dict)]
@@ -502,12 +535,15 @@ def ticket_story(memory: Any, workflow: dict[str, Any], *, now: datetime | None 
     started = min((_parse(b["start"]) for b in bars if b["start"]), default=None)
     totals = _totals(events, bars, by_id)
     total = sum(totals.values()) or 1
+    run = current_run(events, now)
     return {
         "workflow_id": workflow_id,
         "generated_at": _iso(now),
         "started_at": _iso(started),
+        "title": lv.ticket_title(tasks),
         "events": events,
-        "current_run": current_run(events, now),
+        "current_run": run,
+        "time_split": time_split(events, totals, run),
         "totals": [
             {"category": key, "label": TOTAL_LABELS.get(key, key),
              "seconds": seconds, "share": round(seconds / total, 3)}
