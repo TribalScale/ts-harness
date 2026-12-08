@@ -24,6 +24,25 @@
   --radius: 8px;
   --font: var(--font-family-body, "Segoe UI", sans-serif);
   --mono: var(--font-family-code, ui-monospace, monospace);
+  /* Console design tokens (shell, Inbox and Live share these names). */
+  --ts-bg: #F7F7F5;
+  --ts-surface: #FFFFFF;
+  --ts-border: #E4E3DE;
+  --ts-border-strong: #C9C8C2;
+  --ts-ink: #1A1A1A;
+  --ts-ink-2: #3D3D39;
+  --ts-muted: #5C5C57;
+  --ts-accent: #2451B8;
+  --ts-accent-ink: #1A3D8F;
+  --ts-accent-soft: #EAF0FC;
+  --ts-ok: #1D6B43;
+  --ts-ok-soft: #E7F4EC;
+  --ts-warn: #9A4A06;
+  --ts-warn-soft: #FDF1E4;
+  --ts-warn-bar: #C2700E;
+  --ts-danger: #A8281B;
+  --ts-danger-soft: #FCEBE9;
+  --ts-font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * {
@@ -72,7 +91,7 @@ select:focus-visible {
 .app-sidebar button:focus-visible,
 .app-sidebar a:focus-visible,
 .app-topbar button:focus-visible {
-  outline-color: var(--focus-on-dark);
+  outline-color: var(--ts-accent);
 }
 
 a {
@@ -86,108 +105,210 @@ a {
   display: flex;
   flex-direction: row;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--ts-bg);
+  font-family: var(--ts-font);
 }
 
 .app-sidebar {
-  flex: 0 0 184px;
-  width: 184px;
+  flex: 0 0 232px;
+  width: 232px;
   display: flex;
   flex-direction: column;
+  gap: 20px;
   min-height: 100vh;
-  padding: 16px 12px;
-  background: var(--color-background-surface, var(--surface));
-  color: var(--color-text-primary, var(--text));
-  border-right: 1px solid var(--color-border, var(--border));
+  padding: 20px 12px;
+  background: var(--ts-surface);
+  color: var(--ts-ink);
+  border-right: 1px solid var(--ts-border);
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-x: hidden;
   overflow-y: auto;
+  transition: width 0.15s ease, flex-basis 0.15s ease;
+}
+
+.app-sidebar.collapsed {
+  flex-basis: 72px;
+  width: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar {
+    transition: none;
+  }
 }
 
 .app-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  margin-bottom: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  min-height: 34px;
+  padding: 0 7px;
+  font-weight: 600;
+  font-size: 16px;
+  white-space: nowrap;
 }
 
 .brand-mark {
   display: inline-flex;
+  flex: 0 0 34px;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius);
-  background: var(--accent);
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--ts-ink);
   color: #ffffff;
   font-size: 13px;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
 .app-nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
 .app-nav button {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
   background: transparent;
-  color: var(--color-text-secondary, var(--muted));
+  color: var(--ts-ink-2);
   cursor: pointer;
   text-align: left;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.app-nav button:hover {
+  background: var(--ts-bg);
+  color: var(--ts-ink);
+}
+
+.app-nav button.active,
+.app-nav button[aria-current="page"] {
+  background: var(--ts-accent-soft);
+  color: var(--ts-accent-ink);
   font-weight: 600;
 }
 
-.app-nav button:hover,
-.app-nav button.active {
-  background: var(--color-background-muted, var(--accent-soft));
-  color: var(--color-text-primary, var(--text));
-}
-
-.app-nav button[aria-current="page"] {
-  border-color: var(--color-border, var(--border));
+.app-sidebar.collapsed .app-nav button {
+  justify-content: center;
+  padding: 0;
 }
 
 .nav-icon {
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
 }
 
-.nav-icon svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ts-accent);
+  color: #ffffff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.nav-dot {
+  position: absolute;
+  top: 9px;
+  left: calc(50% + 5px);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ts-accent);
+}
+
+.sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--ts-border);
+}
+
+.shell-quiet-button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ts-ink-2);
+  font-size: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.shell-quiet-button:hover {
+  background: var(--ts-bg);
+  color: var(--ts-ink);
+}
+
+.app-sidebar.collapsed .shell-quiet-button {
+  justify-content: center;
+  padding: 0;
 }
 
 .operator-footer {
   display: grid;
+  gap: 4px;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  margin-top: auto;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-border, var(--border));
+  min-height: 40px;
+  padding: 0 8px;
+}
+
+.app-sidebar.collapsed .account-row {
+  justify-content: center;
+  padding: 0;
+}
+
+.account-avatar {
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--ts-border);
+  color: var(--ts-ink-2);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .operator-role {
-  color: var(--color-text-secondary, var(--muted));
-  font-size: 12px;
+  color: var(--ts-ink-2);
+  font-size: 14px;
   line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-main {
@@ -2754,7 +2875,7 @@ form {
   color: var(--text);
 }
 
-/* Phone/tablet: navigation collapses into a drawer so content owns the viewport. */
+/* Phone: the sidebar becomes a drawer behind a menu button so content owns the viewport. */
 .app-shell-compact {
   flex-direction: column;
   min-height: 100vh;
@@ -2763,59 +2884,72 @@ form {
 .app-topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: var(--color-background-surface, var(--surface));
-  color: var(--color-text-primary, var(--text));
-  border-bottom: 1px solid var(--color-border, var(--border));
+  gap: 6px;
+  min-height: 56px;
+  padding: 6px 12px 6px 6px;
+  background: var(--ts-surface);
+  color: var(--ts-ink);
+  border-bottom: 1px solid var(--ts-border);
 }
 
 .app-topbar .app-brand {
-  margin-bottom: 0;
-  font-size: 14px;
+  padding: 0;
+  font-size: 15px;
 }
 
-.app-topbar .menu-button {
-  color: var(--color-text-primary, var(--text));
-  border-color: var(--color-border, var(--border));
+.app-topbar .brand-mark {
+  flex-basis: 28px;
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.menu-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 8px;
   background: transparent;
-  min-height: 40px;
+  color: var(--ts-ink);
+  cursor: pointer;
+}
+
+.menu-dot {
+  top: 10px;
+  left: auto;
+  right: 9px;
+}
+
+.drawer-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
 }
 
 .drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(23 32 51 / 48%);
-  z-index: 30;
+  flex: 1;
+  border: none;
+  background: rgb(26 26 26 / 40%);
+  cursor: pointer;
 }
 
 .nav-drawer {
-  position: fixed;
-  top: 0;
-  left: 0;
+  position: relative;
   z-index: 31;
-  width: min(80vw, 260px);
-  flex-basis: auto;
-  padding: 20px 14px;
-  box-shadow: 0 12px 40px rgb(16 24 40 / 24%);
-}
-
-.nav-drawer .app-nav button {
-  min-height: 44px;
+  flex: 0 0 min(284px, 82vw);
+  width: min(284px, 82vw);
+  min-height: 100%;
+  height: 100%;
+  padding: 16px 12px;
+  box-shadow: 0 0 24px rgb(0 0 0 / 16%);
 }
 
 @media (max-width: 1023px) {
-  .app-brand {
-    gap: 8px;
-    font-size: 13px;
-  }
-
-  .brand-mark {
-    width: 28px;
-    height: 28px;
-    font-size: 12px;
-  }
-
   .app-main {
     flex: 1;
     width: 100%;
