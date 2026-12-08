@@ -1,5 +1,5 @@
 :root,
-[data-astryx-theme="neutral"] {
+[data-astryx-theme="harness"] {
   --bg: var(--color-background-body, #f4f6f9);
   --surface: var(--color-background-card, #ffffff);
   --surface-subtle: var(--color-background-muted, #f8fafc);

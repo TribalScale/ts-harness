@@ -11,6 +11,7 @@ import { Button } from "../components/Button";
 import { StatusPill, type SemanticStatus } from "../components/StatusPill";
 import { GateReplyCard } from "../inbox/InboxPage";
 import { GateReview } from "./GateReview";
+import { LoadingState } from "../components/LoadingState";
 
 const POLL_MS = 15000;
 
@@ -346,7 +347,7 @@ export function PhaseActivityPanel({
       {activity && !workflow && (
         <p className="muted">This stage has not started.</p>
       )}
-      {!activity && !error && <p className="muted">Loading…</p>}
+      {!activity && !error && <LoadingState label="Loading activity" />}
       {workflow && (
         <StepList
           steps={workflow.steps}

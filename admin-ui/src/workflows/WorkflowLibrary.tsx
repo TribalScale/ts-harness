@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
 import {
@@ -88,7 +89,7 @@ export function WorkflowLibrary({
           {error}
         </div>
       )}
-      {loading && !definitions.length && <PageState kind="loading" title="Loading workflows" />}
+      {loading && !definitions.length && <SkeletonRows label="Loading workflows" rows={4} rowHeight={56} />}
       {!loading && !definitions.length && (
         <PageState kind="empty" title="No workflow definitions" detail="Create a workflow draft to begin." />
       )}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiFetch } from "../api/client";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EmptyPanel } from "../components/EmptyPanel";
 import { PageState } from "../components/PageState";
 import { SplitView } from "../layout/SplitView";
 import { ProgramCanvas } from "./ProgramCanvas";
@@ -520,14 +521,14 @@ export function ProgramDefinitionBuilderPage({
   let detail;
   if (route.kind === "library") {
     detail = (
-      <div className="empty">
-        Select a program definition, clone a built-in map, or create a draft.
+      <>
+        <EmptyPanel title="Select a program definition" description="Pick one from the list, clone a built-in map, or create a draft." />
         {notice && (
           <p className="muted" role="status">
             {notice}
           </p>
         )}
-      </div>
+      </>
     );
   } else if (loading || !currentDefinition || !graph) {
     detail = error ? (

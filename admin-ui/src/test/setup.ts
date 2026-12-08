@@ -18,8 +18,8 @@ if (typeof Element !== "undefined" && typeof Element.prototype.scrollTo !== "fun
 
 afterEach(() => {
   cleanup();
-  sessionStorage.clear();
-  localStorage.clear();
+  globalThis.sessionStorage?.clear();
+  globalThis.localStorage?.clear();
 });
 
 // Astryx >= 0.7.13 disables Buttons with aria-disabled="true" instead of the native `disabled`

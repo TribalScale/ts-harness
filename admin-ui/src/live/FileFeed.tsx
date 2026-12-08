@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { FileEvent, FileEventList } from "../api/types";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { SkeletonRows } from "../components/LoadingState";
 
 /** How often the feed asks for new file changes. */
 export const FILE_FEED_POLL_MS = 5000;
@@ -58,6 +60,7 @@ function FileEventRow({ event, showTicket }: { event: FileEvent; showTicket: boo
 export function FileFeed({ jobId, all = false, title = "Files" }: { jobId?: string; all?: boolean; title?: string }) {
   const [events, setEvents] = useState<FileEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const after = useRef(0);
   const url = all ? "/admin/live/files?active=1" : jobId ? `/admin/coding-jobs/${encodeURIComponent(jobId)}/files` : "";
 
@@ -76,12 +79,15 @@ export function FileFeed({ jobId, all = false, title = "Files" }: { jobId?: stri
       setError(null);
     } catch (e: any) {
       setError(String(e.message || e));
+    } finally {
+      setLoaded(true);
     }
   }, [url]);
 
   useEffect(() => {
     after.current = 0;
     setEvents([]);
+    setLoaded(false);
     load();
     const timer = window.setInterval(load, FILE_FEED_POLL_MS);
     return () => window.clearInterval(timer);
@@ -96,8 +102,9 @@ export function FileFeed({ jobId, all = false, title = "Files" }: { jobId?: stri
           {error}
         </p>
       )}
-      {!error && !events.length && (
-        <p className="muted">{all ? "No file changes in running tickets yet." : "No file changes yet."}</p>
+      {!loaded && !events.length && <SkeletonRows label="Loading file changes" rows={3} rowHeight={36} />}
+      {loaded && !error && !events.length && (
+        <EmptyPanel compact title={all ? "No file changes in running tickets yet." : "No file changes yet."} />
       )}
       {events.length > 0 && (
         <ol className="file-event-list">

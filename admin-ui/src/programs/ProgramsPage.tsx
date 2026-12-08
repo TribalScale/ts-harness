@@ -13,6 +13,8 @@ import type {
 import { hasPermission } from "../auth/session";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { StatusPill, type SemanticStatus } from "../components/StatusPill";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
@@ -426,7 +428,7 @@ export function ProgramsPage({
         </Button>
       </form>
       {listLoading && !programs.length && (
-        <PageState kind="loading" title="Loading programs" />
+        <SkeletonRows label="Loading programs" rows={4} rowHeight={64} />
       )}
       {!listLoading && error && !programs.length && (
         <PageState
@@ -478,7 +480,7 @@ export function ProgramsPage({
         );
       })}
       {!listLoading && !error && !programs.length && (
-        <div className="empty">No delivery programs</div>
+        <EmptyPanel compact title="No delivery programs" description="Programs started from Chat or Workflows show up here." />
       )}
     </div>
   );
@@ -527,7 +529,7 @@ export function ProgramsPage({
 
   let detail: React.ReactNode;
   if (!programId) {
-    detail = <div className="empty">Select a program</div>;
+    detail = <EmptyPanel title="Select a program" description="Choose a program from the list to see its phases and tickets." />;
   } else if (!status && !error) {
     detail = <PageState kind="loading" title="Loading program" />;
   } else if (!status) {

@@ -1,6 +1,11 @@
-import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Button } from "./Button";
+import { EmptyPanel } from "./EmptyPanel";
+import { LoadingState } from "./LoadingState";
 
+/**
+ * One state of a page or panel. "loading" and "empty" are the shared Astryx pieces
+ * (LoadingState, EmptyPanel); "error" and "stale" keep the console's alert box for now.
+ */
 export function PageState({
   kind,
   title,
@@ -18,9 +23,8 @@ export function PageState({
     </Button>
   ) : undefined;
 
-  if (kind === "empty") {
-    return <EmptyState title={title} description={detail} actions={retry} />;
-  }
+  if (kind === "loading") return <LoadingState label={title} />;
+  if (kind === "empty") return <EmptyPanel title={title} description={detail} action={retry} />;
 
   return (
     <section className={`page-state page-state-${kind}`} role={kind === "error" ? "alert" : "status"}>

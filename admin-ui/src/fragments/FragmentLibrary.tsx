@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
 import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
+import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
 import {
@@ -86,7 +87,7 @@ export function FragmentLibrary({
           {error}
         </div>
       )}
-      {loading && !fragments.length && <PageState kind="loading" title="Loading fragments" />}
+      {loading && !fragments.length && <SkeletonRows label="Loading fragments" rows={4} rowHeight={56} />}
       {!loading && !fragments.length && !error && (
         <PageState kind="empty" title="No fragments" detail="Create a fragment draft to begin." />
       )}

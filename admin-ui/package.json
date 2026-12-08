@@ -12,7 +12,8 @@
     "test:e2e": "npm run build && playwright test",
     "typecheck:e2e": "tsc --noEmit -p e2e",
     "preview": "vite preview",
-    "lint": "eslint src --ext .ts,.tsx"
+    "lint": "eslint src --ext .ts,.tsx",
+    "screenshots": "npm run build && playwright test -c playwright.screenshots.config.ts"
   },
   "eslintConfig": {
     "root": true,
@@ -43,7 +44,10 @@
           "ignoreRestSiblings": true
         }
       ]
-    }
+    },
+    "ignorePatterns": [
+      "src/themes/**"
+    ]
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.37",
@@ -57,6 +61,7 @@
   "devDependencies": {
     "@astryxdesign/cli": "0.7.16",
     "@playwright/test": "1.64.1",
+    "@stylexjs/unplugin": "0.19.2",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.12",

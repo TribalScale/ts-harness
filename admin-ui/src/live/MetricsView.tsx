@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { LoadingState } from "../components/LoadingState";
 import type {
   HarnessLoopStatus,
   ImprovementBudgetStatus,
@@ -361,6 +363,7 @@ export function MetricsView() {
         </label>
       </div>
       {error && <div className="error-banner" role="alert">{error}</div>}
+      {!data && !error && <LoadingState label="Loading metrics" size="page" />}
       {s && (
         <ul className="metrics-tiles" aria-label="Headline numbers">
           {s.autonomy && (
@@ -447,7 +450,7 @@ export function MetricsView() {
           </table>
         </section>
       )}
-      {data && !data.tickets.length && <p className="muted">No tickets finished in this period.</p>}
+      {data && !data.tickets.length && <EmptyPanel compact title="No tickets finished in this period." />}
       {data && data.tickets.length > 0 && (
         <table className="metrics-table" aria-label="Tickets by cost">
           <thead>

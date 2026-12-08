@@ -34,6 +34,15 @@ RULES:
   upgrade --from <old version> --apply   run after a dependency bump
 <!-- ASTRYX:END -->
 
+## Console design foundation
+
+Use these for new and redesigned screens; the plain-CSS Inbox and Live pages move over later.
+
+- **Theme:** the custom Astryx theme is `harness` (built on neutral). Change it only with the theme editor: `npx astryx experimental theme editor set harness <thing> <value>` (or `editor how "<question>"`), then look at it with `npx astryx experimental theme editor show harness --png` (PNGs are git-ignored). The editor rebuilds `themes/harness/` (source, settings, palette) and the generated app copy `src/themes/harness/` + `src/astryx-themes.ts`; never edit those by hand. `src/theme/AppTheme.tsx` applies it (light mode). The dark mode the editor generated is not switched on yet. Inter is named but not loaded (the Astryx doctor warns `theme-fonts`): installing `@fontsource/inter` and importing it is a follow-up.
+- **StyleX:** the compiler is set up (`@stylexjs/unplugin` in `vite.config.ts`, app source only, never `node_modules/@astryxdesign`), so StyleX-based templates (`table-filter`, `table-grouped`, `table-page`, ...) and `stylex.create()` + `xstyle` work, with tokens from `@astryxdesign/core/theme/tokens.stylex`. This replaces the "No StyleX compiler here" line in the generated block above. `src/stylex/` holds the smoke tests (`stylex.create()` compiles; the production build emits the CSS).
+- **Loading and empty states:** `LoadingState` (`label`, `size="page" | "panel" | "inline"`) and `SkeletonRows` (`label`, `rows`, `rowHeight`) in `src/components/LoadingState.tsx`, `EmptyPanel` (`title`, `description`, `action`, `compact`) in `src/components/EmptyPanel.tsx`. `PageState kind="loading" | "empty"` uses them. Never render nothing (or "No items") while a request is in flight.
+- **Review screenshots:** `SHOTS_DIR=/tmp/review SHOTS_ROUTES="#/inbox,#/live" SHOTS_STATE=both npm run screenshots` captures routes at desktop (1440x900) and phone (390x844) with the e2e API mocks (`e2e/screenshots.capture.ts`, `playwright.screenshots.config.ts`; not run in CI). `SHOTS_STATE=loading` holds every data call open to show loading states.
+
 ## Tests
 
 `npm test` runs vitest with jsdom. On Node 25 or later, Node's own `localStorage` global shadows jsdom's and every test fails with "Cannot read properties of undefined (reading 'clear')". Run `NODE_OPTIONS=--no-experimental-webstorage npm test` there; CI uses Node 20 and needs nothing.

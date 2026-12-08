@@ -21,6 +21,7 @@ import {
 } from "./liveFormat";
 import { PauseBadge, PauseButton } from "./PauseControls";
 import { CurrentRunBreakdown, TicketStory, computeTitle, localTime, preciseDuration, useTicketStory } from "./TicketStory";
+import { LoadingState } from "../components/LoadingState";
 
 /** Phone layout below this width: compact stacked cards that expand on tap. */
 export const PHONE_QUERY = "(max-width: 640px)";
@@ -158,7 +159,7 @@ function TimeSplit({ story }: { story: TicketStoryResponse | null }) {
   return (
     <section className="now-split" aria-label="Where the time went, by kind of work">
       <h4>Where the time went</h4>
-      {!story && <p className="muted">Loading…</p>}
+      {!story && <LoadingState label="Loading time split" size="inline" />}
       {story && !split.length && <p className="muted">Nothing timed yet.</p>}
       {split.length > 0 && (
         <>

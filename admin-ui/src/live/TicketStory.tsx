@@ -4,6 +4,7 @@ import type { ComputeDetail, CurrentRun, StepTiming, StoryEvent, StoryFinding, T
 import { TakeOverPanel } from "../inbox/TakeOverPanel";
 import { FileFeed } from "./FileFeed";
 import { stripAnsi } from "./liveFormat";
+import { LoadingState } from "../components/LoadingState";
 
 const POLL_MS = 10000;
 const FINDINGS_SHOWN = 2;
@@ -310,7 +311,7 @@ export function TicketStory({
   const { data, error } = story ?? own;
 
   if (error) return <div className="error-banner" role="alert">{error}</div>;
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return <LoadingState label="Loading ticket story" />;
   const totals = data.totals || [];
   const events = data.events || [];
   const total = totals.reduce((sum, t) => sum + t.seconds, 0);
