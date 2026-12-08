@@ -130,11 +130,6 @@
       "mode": "light"
     },
     {
-      "thing": "font",
-      "value": "Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
-      "source": "dial"
-    },
-    {
       "thing": "background-color",
       "value": "#1A3D8F",
       "source": "property",
@@ -180,6 +175,11 @@
       "value": "#DCDBD5",
       "source": "token",
       "mode": "light"
+    },
+    {
+      "thing": "font",
+      "value": "\"Inter Variable\", Inter, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "source": "dial"
     }
   ],
   "lifted": [],
