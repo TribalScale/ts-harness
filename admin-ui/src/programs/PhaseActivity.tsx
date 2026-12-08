@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { colorVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { apiFetch } from "../api/client";
 import type {
   CodingJobProgress,
@@ -12,8 +14,37 @@ import { StatusPill, type SemanticStatus } from "../components/StatusPill";
 import { GateReplyCard } from "../inbox/InboxPage";
 import { GateReview } from "./GateReview";
 import { LoadingState } from "../components/LoadingState";
+import { phaseLabel, stepLabel, stepStatusLabel, stepStatusTone } from "./programFormat";
 
 const POLL_MS = 15000;
+
+const stepStyles = stylex.create({
+  list: {
+    listStyle: "none",
+    margin: 0,
+    marginTop: spacingVars["--spacing-2"],
+    padding: 0,
+    display: "flex",
+    flexDirection: "column",
+  },
+  row: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: spacingVars["--spacing-3"],
+    rowGap: spacingVars["--spacing-1"],
+    paddingBlock: spacingVars["--spacing-2"],
+    borderBottomWidth: 1,
+    borderBottomStyle: "solid",
+    borderBottomColor: { default: colorVars["--color-border"], ":last-child": "transparent" },
+  },
+  label: {
+    flexGrow: 1,
+    flexBasis: 160,
+    minWidth: 0,
+    fontWeight: 600,
+  },
+});
 
 const KIND_STATUS: Record<WorkflowProgress["kind"], SemanticStatus> = {
   running: "neutral",
@@ -109,18 +140,19 @@ function StepList({
   actions?: (step: WorkflowStep) => React.ReactNode;
 }) {
   return (
-    <ol className="workflow-steps" aria-label={label}>
+    <ol aria-label={label} {...stylex.props(stepStyles.list)}>
       {steps.map((step) => (
-        <li key={step.task_id || step.step_name}>
-          <span className="workflow-step-label">{step.label}</span>
-          <span className="mono muted">{step.step_name}</span>
-          <span className={`workflow-step-status step-${step.status}`}>
-            {step.approval_pending
-              ? "waiting for approval"
-              : step.status === "coding"
-                ? "coding in progress"
-                : step.status}
+        <li key={step.task_id || step.step_name} data-step={step.step_name} {...stylex.props(stepStyles.row)}>
+          <span
+            {...stylex.props(stepStyles.label)}
+            title={`Step id: ${step.step_name}${step.label && step.label !== step.step_name ? ` (${step.label})` : ""}`}
+          >
+            {stepLabel(step.step_name, step.label)}
           </span>
+          <StatusPill
+            status={step.status === "coding" ? "neutral" : stepStatusTone(step)}
+            label={step.status === "coding" && !step.approval_pending ? "Coding in progress" : stepStatusLabel(step)}
+          />
           {actions?.(step)}
           {step.error && (
             <span className="muted workflow-step-error">{step.error}</span>
@@ -331,7 +363,7 @@ export function PhaseActivityPanel({
       aria-label={`${humanize(phase)} activity`}
     >
       <div className="phase-activity-head">
-        <h3>{humanize(phase)}</h3>
+        <h3>{phaseLabel(phase)}</h3>
         {workflow && (
           <StatusPill
             status={KIND_STATUS[workflow.kind] || "neutral"}

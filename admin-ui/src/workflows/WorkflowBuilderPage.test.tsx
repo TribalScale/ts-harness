@@ -425,7 +425,7 @@ it("ignores a stale clone response after the route changes", async () => {
 
   const view = renderPage(<WorkflowBuilderPage route={{ kind: "library" }} onNavigate={onNavigate} />);
 
-  await userEvent.click(await screen.findByRole("button", { name: /clone ship_feature/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /duplicate ship_feature/i }));
   view.rerender(<WorkflowBuilderPage route={{ kind: "new" }} onNavigate={onNavigate} />);
   await act(async () => {
     cloneCreate.resolve(jsonResponse({ draft: { ...draft, id: "late-clone" } }));
@@ -471,7 +471,7 @@ it("clones draft rows from the draft endpoint and preserves editor metadata", as
 
   renderPage(<WorkflowBuilderPage route={{ kind: "library" }} onNavigate={onNavigate} />);
 
-  await userEvent.click(await screen.findByRole("button", { name: /clone ship_feature/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /duplicate ship_feature/i }));
 
   await waitFor(() =>
     expect(calls).toContainEqual(
@@ -706,7 +706,7 @@ it("restores dirty state when clone fails after discard confirmation", async () 
   renderPage(<WorkflowBuilderPage route={{ kind: "draft", draftId: "draft-1" }} onNavigate={() => undefined} />);
   await userEvent.clear(await screen.findByLabelText("Display name"));
   await userEvent.type(screen.getByLabelText("Display name"), "Dirty draft");
-  await userEvent.click(screen.getByRole("button", { name: /clone ship_feature/i }));
+  await userEvent.click(screen.getByRole("button", { name: /duplicate ship_feature/i }));
 
   expect(confirm).toHaveBeenCalled();
   await waitFor(() => expect(getAlert()).toHaveTextContent(/clone failed/i));

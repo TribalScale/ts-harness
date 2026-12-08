@@ -69,7 +69,7 @@ it("lists fragments by status", async () => {
   await userEvent.click(await screen.findByRole("tab", { name: /built-ins/i }));
   const builtIns = screen.getByRole("tabpanel", { name: /built-ins/i });
   expect(within(builtIns).getAllByText("verified_merge").length).toBeGreaterThan(0);
-  expect(within(builtIns).getByText("3 stages")).toBeInTheDocument();
+  expect(within(builtIns).getByText(/3 steps/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("tab", { name: /drafts/i }));
   expect(within(screen.getByRole("tabpanel", { name: /drafts/i })).getAllByText("review_pair").length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "New fragment" })).toBeInTheDocument();
@@ -136,7 +136,10 @@ it("hides mutations for non-admin roles and shows built-ins read-only", async ()
   expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "New version draft" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "New fragment" })).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Fragment id")).toBeDisabledControl();
+  // Read only: the fields show as text, with no disabled inputs.
+  expect(screen.queryByLabelText("Fragment id")).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Fragment" })).toHaveTextContent("review_pair");
+  expect(screen.getByText("Changing it needs edit access.")).toBeInTheDocument();
 });
 
 it("hides the fragment editor when the server grants no permissions", async () => {

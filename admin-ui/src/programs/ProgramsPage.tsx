@@ -13,13 +13,30 @@ import type {
 import { hasPermission } from "../auth/session";
 import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack, Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
 import { EmptyPanel } from "../components/EmptyPanel";
-import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
-import { StatusPill, type SemanticStatus } from "../components/StatusPill";
+import { StatusPill } from "../components/StatusPill";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
 import { SplitView } from "../layout/SplitView";
-import { PHASE_NAMES, PhaseStrip } from "./PhaseStrip";
+import { useMediaQuery } from "../layout/useMediaQuery";
+import { PhaseStrip } from "./PhaseStrip";
+import { ProgramDetails, type PinnedWorkflowLink } from "./ProgramDetails";
+import { ProgramList } from "./ProgramList";
+import {
+  canCancelProgram,
+  endedAtPhase,
+  isProgramClosed,
+  phaseLabel,
+  programStatusLabel,
+  programStatusTone,
+  programTickets,
+  programTitle,
+  relativeTime,
+  stepLabel,
+} from "./programFormat";
 import { PhaseActivityPanel, usePhaseActivity } from "./PhaseActivity";
 import { ProgramBoard } from "../live/ProgramBoard";
 import { ProgramBudgetCard } from "./ProgramBudgetCard";
@@ -29,14 +46,6 @@ type ProgramTab = "overview" | "documents" | "artifacts";
 type ProgramAction = "advance" | "cancel";
 
 const TABS_ID = "program-detail";
-const STATUS_OPTIONS = [
-  "",
-  "running",
-  "blocked",
-  "failed",
-  "succeeded",
-  "cancelled",
-];
 const EMPTY_FILTERS: PortfolioFilters = {
   status: "",
   phase: "",
@@ -54,48 +63,11 @@ export function portfolioUrl(filters: PortfolioFilters): string {
   return `/admin/programs?${params.toString()}`;
 }
 
-export function formatAge(seconds?: number | null): string | undefined {
-  if (seconds == null || !Number.isFinite(seconds)) return undefined;
-  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))}m`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)}h`;
-  return `${Math.round(seconds / 86400)}d`;
-}
+export { endedAtPhase, formatAge, phaseLabel } from "./programFormat";
 
 function humanize(value?: string): string {
   if (!value) return "Unknown";
   return value.replace(/_/g, " ");
-}
-
-/** Short phase name, matching the chat offer: "prd" -> "PRD", "work_orders" -> "Work orders". */
-export function phaseLabel(phase?: string): string {
-  const named = PHASE_NAMES[String(phase || "")];
-  if (named) return named[0].toUpperCase() + named.slice(1);
-  const text = String(phase || "")
-    .replace(/_/g, " ")
-    .trim();
-  if (!text) return "Unknown";
-  return text.length <= 3
-    ? text.toUpperCase()
-    : text[0].toUpperCase() + text.slice(1);
-}
-
-/** The phase a succeeded program stopped at when it may still continue (a may_end node). */
-export function endedAtPhase(program?: {
-  status?: string;
-  artifacts?: Record<string, unknown>;
-}): string | undefined {
-  if (String(program?.status || "").toLowerCase() !== "succeeded")
-    return undefined;
-  const ended = program?.artifacts?.ended_at_phase;
-  return typeof ended === "string" && ended ? ended : undefined;
-}
-
-function statusLabel(program?: {
-  status?: string;
-  artifacts?: Record<string, unknown>;
-}): string {
-  const ended = endedAtPhase(program);
-  return ended ? `Done at ${phaseLabel(ended)}` : humanize(program?.status);
 }
 
 function parseJsonObject<T extends Record<string, unknown>>(
@@ -131,23 +103,6 @@ function workflowDefinitionHref(workflowType?: string): string | undefined {
   return `#/workflows/${encodeURIComponent(type)}`;
 }
 
-function programStatus(status?: string): SemanticStatus {
-  switch (String(status || "").toLowerCase()) {
-    case "waiting":
-      return "warning";
-    case "succeeded":
-      return "success";
-    case "failed":
-      return "danger";
-    case "cancelled":
-    case "canceled":
-      return "muted";
-    case "running":
-    default:
-      return "neutral";
-  }
-}
-
 function linkLabel(key: string): string {
   if (key.includes("pull_request") || key === "pr_url") return "Pull request";
   if (key.includes("jira")) return "Jira";
@@ -165,12 +120,7 @@ const ACCESS_RANK: Record<string, number> = {
 
 function VisibilityPill({ visibility }: { visibility: string }) {
   const isPublic = visibility === "public";
-  return (
-    <StatusPill
-      status={isPublic ? "neutral" : "muted"}
-      label={isPublic ? "Public" : "Private"}
-    />
-  );
+  return <StatusPill status={isPublic ? "neutral" : "muted"} label={isPublic ? "Public" : "Private"} />;
 }
 
 export function ProgramsPage({
@@ -221,9 +171,8 @@ export function ProgramsPage({
   const [exporting, setExporting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const canExportEvidence = hasPermission("edit_config");
-  const programClosed = ["succeeded", "cancelled", "failed"].includes(
-    String(status?.status || "").toLowerCase(),
-  );
+  const programClosed = isProgramClosed(status?.status);
+  const desktop = useMediaQuery("(min-width: 1024px)");
   const accessRank = ACCESS_RANK[status?.access_level || "admin"] ?? 0;
   const canWrite = accessRank >= ACCESS_RANK.write;
   const canApproveProgram = accessRank >= ACCESS_RANK.approve;
@@ -359,130 +308,16 @@ export function ProgramsPage({
   }
 
   const list = (
-    <div className="panel-pad">
-      <h2>Programs</h2>
-      <form
-        className="portfolio-filters"
-        aria-label="Portfolio filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          setFilters({
-            status: String(data.get("status") || ""),
-            phase: String(data.get("phase") || ""),
-            owner: String(data.get("owner") || ""),
-            waitingHours: String(data.get("waitingHours") || ""),
-          });
-        }}
-      >
-        <label>
-          Status
-          <select
-            name="status"
-            aria-label="Filter by status"
-            defaultValue={filters.status}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option key={option || "all"} value={option}>
-                {option ? humanize(option) : "All"}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Phase
-          <input
-            name="phase"
-            aria-label="Filter by phase"
-            defaultValue={filters.phase}
-          />
-        </label>
-        <label>
-          Owner
-          <input
-            name="owner"
-            aria-label="Filter by owner"
-            defaultValue={filters.owner}
-          />
-        </label>
-        <label>
-          Waiting more than (hours)
-          <input
-            name="waitingHours"
-            type="number"
-            min="0"
-            aria-label="Waiting more than hours"
-            defaultValue={filters.waitingHours}
-          />
-        </label>
-        <Button variant="ghost" type="submit">
-          Apply filters
-        </Button>
-        <Button
-          variant="ghost"
-          type="button"
-          busy={listLoading && programs.length > 0}
-          onClick={() => void loadList()}
-        >
-          Refresh
-        </Button>
-      </form>
-      {listLoading && !programs.length && (
-        <SkeletonRows label="Loading programs" rows={4} rowHeight={64} />
-      )}
-      {!listLoading && error && !programs.length && (
-        <PageState
-          kind="error"
-          title="Unable to load programs"
-          detail={error}
-          onRetry={() => void loadList()}
-        />
-      )}
-      {programs.map((p) => {
-        const title = p.display_name || p.summary || p.id;
-        const age = formatAge(p.wait_age_seconds);
-        return (
-          <button
-            key={p.id}
-            className={`row-card ${programId === p.id ? "selected" : ""}`}
-            onClick={() => onSelect(p.id)}
-          >
-            <span className="row-title" title={title}>
-              {title}
-            </span>
-            <span className="row-meta">
-              <StatusPill
-                status={programStatus(p.status)}
-                label={statusLabel(p)}
-              />
-              {p.visibility && <VisibilityPill visibility={p.visibility} />}
-              <span>{humanize(p.current_phase)}</span>
-              {p.owner && <span>Owner {p.owner}</span>}
-              {Boolean(p.child_count) && (
-                <span>{p.child_count} child programs</span>
-              )}
-              {p.waiting_on_kind && (
-                <span>
-                  Waiting on {humanize(p.waiting_on_kind)}
-                  {age ? ` for ${age}` : ""}
-                </span>
-              )}
-              {p.escalated && <StatusPill status="warning" label="Escalated" />}
-              {p.project_id && <span>Project {p.project_id}</span>}
-              <span className="short-id">{p.id.slice(0, 8)}</span>
-            </span>
-            {p.recommended_action && p.recommended_action !== "none" && (
-              <span className="row-meta">
-                Next: {humanize(p.recommended_action)}
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {!listLoading && !error && !programs.length && (
-        <EmptyPanel compact title="No delivery programs" description="Programs started from Chat or Workflows show up here." />
-      )}
-    </div>
+    <ProgramList
+      programs={programs}
+      selectedId={programId}
+      loading={listLoading}
+      error={error}
+      filters={filters}
+      onFilters={setFilters}
+      onRefresh={() => void loadList()}
+      onSelect={onSelect}
+    />
   );
 
   const rows = artifactRows(status?.artifacts || {});
@@ -495,7 +330,7 @@ export function ProgramsPage({
       ? {
           title: "Cancel program?",
           description:
-            "This stops future phases for the selected delivery program.",
+            "This stops the program: no further phases start. Work already merged stays merged.",
           confirmLabel: "Cancel program",
           danger: true,
         }
@@ -572,134 +407,100 @@ export function ProgramsPage({
           (status.phases || {})[phase]?.workflow_definition_version;
         return { phase, workflowType, version, href };
       })
-      .filter(Boolean) as Array<{
-      phase: string;
-      workflowType: string;
-      version?: string;
-      href: string;
-    }>;
+      .filter(Boolean) as PinnedWorkflowLink[];
+    const summary = programs.find((p) => p.id === programId);
+    const tickets = programTickets({ ...status, display_name: summary?.display_name });
+    const updated = relativeTime(summary?.updated_at);
+    const owner = summary?.owner;
 
     detail = (
       <div className="program-detail">
         <section className="program-header" aria-label="Program detail header">
-          <div className="program-header-main">
-            <h2>{status.summary || status.program_id}</h2>
-            <div className="program-header-meta">
-              <StatusPill
-                status={programStatus(status.status)}
-                label={statusLabel(status)}
-              />
-              {status.visibility && (
-                <VisibilityPill visibility={status.visibility} />
-              )}
-              {(status.program_type ||
-                status.program_definition_version ||
-                topology?.program_type) && (
-                <span
-                  className="program-pin"
-                  aria-label="Pinned program definition"
-                >
-                  {definitionHref ? (
-                    <a
-                      href={definitionHref}
-                      title="Open pinned program definition (read-only history when available)"
-                    >
-                      {status.program_type ||
-                        topology?.program_type ||
-                        "program"}
-                      {status.program_definition_version ||
-                      topology?.definition_version
-                        ? `@${status.program_definition_version || topology?.definition_version}`
-                        : ""}
-                    </a>
-                  ) : (
-                    <span>
-                      {status.program_type ||
-                        topology?.program_type ||
-                        "program"}
-                      {status.program_definition_version ||
-                      topology?.definition_version
-                        ? `@${status.program_definition_version || topology?.definition_version}`
-                        : ""}
-                    </span>
-                  )}
-                  {status.program_definition_revision && (
-                    <span className="muted mono">
-                      {" "}
-                      rev {status.program_definition_revision}
-                    </span>
-                  )}
-                </span>
-              )}
-              {status.waiting_on && (
-                <span className="program-waiting">
-                  Waiting on {humanize(status.waiting_on.kind)}:{" "}
-                  {status.waiting_on.match?.step_name || "-"}
-                </span>
-              )}
-            </div>
-          </div>
-          <div
-            className="program-actions"
-            role="group"
-            aria-label="Program actions"
-          >
-            {canWrite && !programClosed && (
-              <Button
-                variant="primary"
-                busy={busy}
-                onClick={() => setPendingAction("advance")}
-              >
-                Advance
-              </Button>
-            )}
-            {canWrite &&
-              continueTargets.map((target) => (
-                <Button
-                  key={target}
-                  variant="primary"
-                  busy={busy}
-                  onClick={() => {
-                    setAdvanceTarget(target);
-                    setPendingAction("advance");
-                  }}
-                >
-                  Continue to {phaseLabel(target)}
+          <Stack gap={3}>
+            {!desktop && (
+              <HStack>
+                <Button variant="ghost" size="sm" type="button" onClick={() => onSelect("")}>
+                  ← All programs
                 </Button>
-              ))}
-            {canManage && (
-              <Button
-                variant="danger"
-                busy={busy}
-                onClick={() => setPendingAction("cancel")}
-              >
-                Cancel
-              </Button>
+              </HStack>
             )}
-            {canManage && (
-              <Button variant="ghost" onClick={() => setSharing(true)}>
-                Share
-              </Button>
-            )}
-            {canExportEvidence && (
-              <Button
-                variant="ghost"
-                busy={exporting}
-                onClick={() => void downloadEvidence()}
-              >
-                Download evidence
-              </Button>
-            )}
-            {evidence?.sha256 && (
-              <span
-                className="muted mono"
-                title={`${evidence.filename} sha256 ${evidence.sha256}`}
-                aria-label="Evidence hash"
-              >
-                sha256 {evidence.sha256.slice(0, 12)}
-              </span>
-            )}
-          </div>
+            <Stack gap={2}>
+              <Heading level={2}>{programTitle(status)}</Heading>
+              <HStack gap={2} wrap="wrap" align="center">
+                <StatusPill status={programStatusTone(status.status)} label={programStatusLabel(status)} />
+                {status.visibility && <VisibilityPill visibility={status.visibility} />}
+                {tickets.length > 0 && (
+                  <Text type="supporting" aria-label="Tickets">
+                    {tickets.length === 1 ? "Ticket " : "Tickets "}
+                    {tickets.join(", ")}
+                  </Text>
+                )}
+                {updated && <Text type="supporting">Updated {updated}</Text>}
+              </HStack>
+              {status.waiting_on && (
+                <Text type="supporting">
+                  <span className="program-waiting">
+                    Waiting on {humanize(status.waiting_on.kind)}
+                    {status.waiting_on.match?.step_name
+                      ? `: ${stepLabel(status.waiting_on.match.step_name)}`
+                      : ""}
+                  </span>
+                </Text>
+              )}
+            </Stack>
+            <HStack gap={2} wrap="wrap" align="center" role="group" aria-label="Program actions">
+              {canWrite && !programClosed && (
+                <Button variant="primary" busy={busy} onClick={() => setPendingAction("advance")}>
+                  Advance
+                </Button>
+              )}
+              {canWrite &&
+                continueTargets.map((target) => (
+                  <Button
+                    key={target}
+                    variant="primary"
+                    busy={busy}
+                    onClick={() => {
+                      setAdvanceTarget(target);
+                      setPendingAction("advance");
+                    }}
+                  >
+                    Continue to {phaseLabel(target)}
+                  </Button>
+                ))}
+              {canManage && (
+                <Button variant="secondary" onClick={() => setSharing(true)}>
+                  Share
+                </Button>
+              )}
+              {canExportEvidence && (
+                <Button variant="secondary" busy={exporting} onClick={() => void downloadEvidence()}>
+                  Download evidence
+                </Button>
+              )}
+              {canCancelProgram(status.status, canManage) && (
+                <Button variant="ghost" busy={busy} onClick={() => setPendingAction("cancel")}>
+                  Cancel
+                </Button>
+              )}
+              {evidence?.sha256 && (
+                <Text type="supporting">
+                  <span title={`${evidence.filename} sha256 ${evidence.sha256}`} aria-label="Evidence hash">
+                    sha256 {evidence.sha256.slice(0, 12)}
+                  </span>
+                </Text>
+              )}
+            </HStack>
+            <ProgramDetails
+              programId={status.program_id || programId}
+              programType={status.program_type || topology?.program_type}
+              version={status.program_definition_version || topology?.definition_version}
+              revision={status.program_definition_revision}
+              definitionHref={definitionHref}
+              owner={owner}
+              pinnedWorkflows={pinnedWorkflowLinks}
+            />
+          </Stack>
         </section>
         {error && (
           <div className="error" role="alert">
@@ -710,8 +511,8 @@ export function ProgramsPage({
           <div className="callout budget-banner" role="status">
             <strong>
               {budget.status === "reached"
-                ? `${budget.display_name || budget.slug} reached its monthly LLM budget`
-                : `${budget.display_name || budget.slug} has used ${budget.percent}% of its monthly LLM budget`}
+                ? `${budget.display_name || budget.slug} reached its monthly budget`
+                : `${budget.display_name || budget.slug} has used ${budget.percent}% of its monthly budget`}
             </strong>
             {budget.status === "reached"
               ? `Agent and coding steps wait until a manager or admin raises the budget${
@@ -763,23 +564,6 @@ export function ProgramsPage({
                 )}
               </PhaseStrip>
               {status.program_id && <ProgramBoard programId={status.program_id} />}
-              {pinnedWorkflowLinks.length > 0 && (
-                <div
-                  className="key-links"
-                  aria-label="Pinned workflow definitions"
-                >
-                  {pinnedWorkflowLinks.map((item) => (
-                    <a
-                      key={`${item.phase}-${item.workflowType}`}
-                      href={item.href}
-                      title={`Open ${item.workflowType} definition (read-only history when available)`}
-                    >
-                      {humanize(item.phase)}: {item.workflowType}
-                      {item.version ? `@${item.version}` : ""}
-                    </a>
-                  ))}
-                </div>
-              )}
               <div className="callout" aria-label="Project memory">
                 <strong>Project memory</strong>
                 <div>

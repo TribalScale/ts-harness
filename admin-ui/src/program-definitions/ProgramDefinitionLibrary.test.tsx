@@ -42,7 +42,7 @@ it("loads program definitions and supports new, view, and clone actions", async 
     kind: "program",
     programType: "software_delivery",
   });
-  await userEvent.click(screen.getByRole("button", { name: /^clone software_delivery$/i }));
+  await userEvent.click(screen.getByRole("button", { name: /^duplicate software_delivery$/i }));
   expect(onClone).toHaveBeenCalledWith(
     expect.objectContaining({ program_type: "software_delivery", status: "built_in" })
   );

@@ -90,12 +90,12 @@ it("renders an accessible node list and supports keyboard selection", async () =
     />
   );
 
-  expect(screen.getByRole("list", { name: /program nodes/i })).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: /phases in this program/i })).toBeInTheDocument();
   expect(document.querySelectorAll('[data-handlepos="left"]').length).toBeGreaterThan(0);
   expect(document.querySelectorAll('[data-handlepos="right"]').length).toBeGreaterThan(0);
-  expect(screen.getByRole("button", { name: /deploy.*terminal/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /deploy.*last phase/i })).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /deploy.*terminal/i }));
+  await user.click(screen.getByRole("button", { name: /deploy.*last phase/i }));
   expect(onSelectNode).toHaveBeenCalledWith("deploy");
 
   const canvas = screen.getByRole("region", { name: /program canvas/i });

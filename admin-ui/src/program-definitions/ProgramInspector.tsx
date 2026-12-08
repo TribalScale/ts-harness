@@ -1,3 +1,4 @@
+import { ReadOnlyProgramInspector } from "../workflows/ReadOnlyInspectors";
 import { useEffect, useState } from "react";
 import type {
   InputBinding,
@@ -522,6 +523,17 @@ export function ProgramInspector({
   const modeOptions = catalog.transition_modes.length
     ? catalog.transition_modes
     : ["manual", "automatic"];
+
+  if (readOnly) {
+    return (
+      <ReadOnlyProgramInspector
+        definition={definition}
+        selectedNode={selectedNode}
+        selectedEdge={selectedEdge}
+        onOpenWorkflow={onOpenWorkflow}
+      />
+    );
+  }
 
   return (
     <aside className="workflow-inspector" aria-label="Program inspector">

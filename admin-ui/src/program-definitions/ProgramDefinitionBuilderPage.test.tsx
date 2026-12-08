@@ -414,7 +414,7 @@ it("clones built-in rows into unique drafts and preserves editor metadata for dr
 
   renderPage(<ProgramDefinitionBuilderPage route={{ kind: "library" }} onNavigate={onNavigate} />);
 
-  await userEvent.click(await screen.findByRole("button", { name: /clone software_delivery_custom/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /duplicate software_delivery_custom/i }));
 
   await waitFor(() =>
     expect(calls).toContainEqual(
@@ -505,7 +505,7 @@ it("restores dirty state when clone fails after discard confirmation", async () 
   );
   await userEvent.clear(await screen.findByLabelText("Display name"));
   await userEvent.type(screen.getByLabelText("Display name"), "Dirty draft");
-  await userEvent.click(screen.getByRole("button", { name: /clone software_delivery/i }));
+  await userEvent.click(screen.getByRole("button", { name: /duplicate software_delivery/i }));
 
   expect(confirm).toHaveBeenCalled();
   await waitFor(() => expect(getAlert()).toHaveTextContent(/clone failed/i));

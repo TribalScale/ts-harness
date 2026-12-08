@@ -16,7 +16,9 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { Button } from "../components/Button";
+import { CanvasGrid, FlowBox, OutlinePanel, READABLE_FIT, StepOutline, nodeStyles, readableId } from "../workflows/DefinitionParts";
 import type { ProgramGraph, ProgramGraphEdge, ProgramGraphNode, ProgramNodeData } from "./programGraph";
 
 if (typeof window !== "undefined" && typeof window.ResizeObserver === "undefined") {
@@ -27,24 +29,39 @@ if (typeof window !== "undefined" && typeof window.ResizeObserver === "undefined
   };
 }
 
+/** What a program phase does, in words: "Runs pick_assigned_jira · Can start here · Last phase". */
+export function programNodeFacts(data: ProgramNodeData): string[] {
+  const facts: string[] = [];
+  if (data.default_workflow_type) facts.push(`Runs ${data.default_workflow_type}`);
+  const variants = data.workflow_variants || [];
+  if (variants.length) facts.push(`${variants.length} other ${variants.length === 1 ? "workflow" : "workflows"} by condition`);
+  if (data.required_artifacts.length) facts.push(`Needs ${data.required_artifacts.join(", ")}`);
+  if (data.startable) facts.push("Can start here");
+  if (data.terminal) facts.push("Last phase");
+  if (data.may_end) facts.push("May end here");
+  return facts;
+}
+
 function ProgramNodeCard({ data }: NodeProps<ProgramGraphNode>) {
   const variants = data.workflow_variants || [];
+  const props = stylex.props(nodeStyles.card, data.terminal && nodeStyles.accent);
   return (
-    <div className={`program-node ${data.terminal ? "program-node-terminal" : ""}`}>
+    <div {...props} className={`program-node ${data.terminal ? "program-node-terminal" : ""} ${props.className || ""}`}>
       <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <span>default: {data.default_workflow_type}</span>
+      <strong {...stylex.props(nodeStyles.title)}>{readableId(data.label)}</strong>
+      <span {...stylex.props(nodeStyles.id)}>{data.label}</span>
+      <span {...stylex.props(nodeStyles.meta)}>default: {data.default_workflow_type}</span>
       {variants.length > 0 && (
-        <small>
+        <small {...stylex.props(nodeStyles.meta)}>
           variants: {variants.map((variant) => variant.workflow_type).join(", ")}
         </small>
       )}
       {data.required_artifacts.length > 0 && (
-        <small>requires: {data.required_artifacts.join(", ")}</small>
+        <small {...stylex.props(nodeStyles.meta)}>requires: {data.required_artifacts.join(", ")}</small>
       )}
-      {data.startable && <small>startable</small>}
-      {data.terminal && <small>terminal</small>}
-      {data.may_end && <small>may end</small>}
+      {data.startable && <small {...stylex.props(nodeStyles.meta)}>Can start here</small>}
+      {data.terminal && <small {...stylex.props(nodeStyles.meta)}>Last phase</small>}
+      {data.may_end && <small {...stylex.props(nodeStyles.meta)}>May end here</small>}
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -239,24 +256,28 @@ export function ProgramCanvas({
         }}
       >
         <div className="workflow-toolbar" role="toolbar" aria-label="Program canvas tools">
-          <Button disabled={readOnly} variant="secondary" onClick={() => addNode(false)}>
-            Add node
-          </Button>
-          <Button disabled={readOnly} variant="secondary" onClick={() => addNode(true)}>
-            Add terminal node
-          </Button>
-          <Button disabled={readOnly} variant="secondary" onClick={duplicateSelected}>
-            Duplicate selected
-          </Button>
-          <Button disabled={readOnly} variant="danger" onClick={deleteSelected}>
-            Delete selected
-          </Button>
-          <Button variant="secondary" onClick={() => flow?.fitView()}>
+          {!readOnly && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => addNode(false)}>
+                Add node
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => addNode(true)}>
+                Add terminal node
+              </Button>
+              <Button variant="secondary" size="sm" onClick={duplicateSelected}>
+                Duplicate selected
+              </Button>
+              <Button variant="danger" size="sm" onClick={deleteSelected}>
+                Delete selected
+              </Button>
+            </>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => flow?.fitView(READABLE_FIT)}>
             Fit view
           </Button>
         </div>
-        <div className="program-canvas-grid">
-          <div className="workflow-flow" aria-label="Visual program graph">
+        <CanvasGrid legacyClass="program-canvas-grid">
+          <FlowBox label="Visual program graph">
             <ReactFlow
               nodes={graph.nodes.map((node) => ({
                 ...node,
@@ -287,33 +308,29 @@ export function ProgramCanvas({
                 onSelectEdge?.(undefined);
               }}
               fitView
+              fitViewOptions={READABLE_FIT}
+              minZoom={0.3}
             >
               <Background />
               <Controls />
             </ReactFlow>
-          </div>
-          <aside className="workflow-stage-list">
-            <h3>Nodes</h3>
-            <ul aria-label="Program nodes">
-              {graph.nodes.map((node) => (
-                <li key={node.id}>
-                  <button
-                    className={node.id === selectedNodeId ? "selected" : ""}
-                    onClick={() => {
-                      onSelectNode(node.id);
-                      onSelectEdge?.(undefined);
-                    }}
-                  >
-                    {node.data.label}
-                    {node.data.startable ? " startable" : ""}
-                    {node.data.terminal ? " terminal" : ""}
-                    {node.data.may_end ? " may end" : ""}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
-        </div>
+          </FlowBox>
+          <OutlinePanel>
+            <StepOutline
+              title="Phases in this program"
+              items={graph.nodes.map((node) => ({
+                id: node.id,
+                name: readableId(String(node.data.label)),
+                detail: programNodeFacts(node.data).join(" · "),
+              }))}
+              selectedId={selectedNodeId}
+              onSelect={(id) => {
+                onSelectNode(id);
+                onSelectEdge?.(undefined);
+              }}
+            />
+          </OutlinePanel>
+        </CanvasGrid>
       </section>
     </ReactFlowProvider>
   );

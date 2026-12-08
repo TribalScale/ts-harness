@@ -4,7 +4,9 @@ import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
 import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
+import { Stack } from "@astryxdesign/core/Stack";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
+import { DefinitionList, LibraryHeader } from "./DefinitionParts";
 import {
   LIBRARY_STATUS_LABELS,
   LIBRARY_STATUSES,
@@ -74,16 +76,16 @@ export function WorkflowLibrary({
   }, [definitions.length, selectedStatus]);
 
   return (
-    <div className="workflow-library panel-pad">
-      <div className="workflow-library-header">
-        <div>
-          <h2>Workflows</h2>
-          <p className="muted">Create drafts, clone managed definitions, and view built-ins.</p>
-        </div>
-        <Button variant="primary" type="button" icon={<PlusIcon />} onClick={onNew}>
-          New workflow
-        </Button>
-      </div>
+    <Stack gap={3} padding={4}>
+      <LibraryHeader
+        title="Workflows"
+        description="The steps inside each phase. Built-ins are read only; duplicate one to make your own."
+        actions={
+          <Button variant="primary" size="sm" type="button" icon={<PlusIcon />} onClick={onNew}>
+            New workflow
+          </Button>
+        }
+      />
       {error && (
         <div className="error" role="alert">
           {error}
@@ -113,63 +115,35 @@ export function WorkflowLibrary({
               role="tabpanel"
               hidden={statusTab !== status}
               aria-labelledby={tabButtonId("workflow-library-status", status)}
-              className="workflow-library-section"
               aria-label={`${status} workflows`}
             >
-              {groups[status].map((item) => {
-                const route =
-                  item.status === "draft" && item.id
-                    ? ({ kind: "draft", draftId: item.id } as WorkflowRoute)
-                    : ({ kind: "workflow", workflowType: item.workflow_type } as WorkflowRoute);
-                const selectedClass =
-                  (selected.kind === "draft" && selected.draftId === item.id) ||
-                  (selected.kind === "workflow" && selected.workflowType === item.workflow_type)
-                    ? "selected"
-                    : "";
-                return (
-                  <article
-                    key={`${item.status}:${item.id || item.workflow_type}`}
-                    className={`workflow-card ${selectedClass}`}
-                  >
-                    <button className="workflow-card-main" onClick={() => onSelect(route)}>
-                      <span className="row-title">{labelFor(item)}</span>
-                      <span className="row-meta">
-                        <span className="mono">{item.workflow_type}</span>
-                        <span>{item.definition_version || "draft"}</span>
-                      </span>
-                    </button>
-                    <div className="row-actions">
-                      {item.status === "draft" && item.id ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          onClick={() => onSelect({ kind: "draft", draftId: item.id! })}
-                        >
-                          Edit
-                        </Button>
-                      ) : (
-                        <Button variant="secondary" size="sm" type="button" onClick={() => onSelect(route)}>
-                          View
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        aria-label={`Clone ${item.workflow_type}`}
-                        onClick={() => onClone(item)}
-                      >
-                        Clone
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })}
+              <DefinitionList
+                label={`${LIBRARY_STATUS_LABELS[status]} (${groups[status].length})`}
+                items={groups[status].map((item) => {
+                  const route =
+                    item.status === "draft" && item.id
+                      ? ({ kind: "draft", draftId: item.id } as WorkflowRoute)
+                      : ({ kind: "workflow", workflowType: item.workflow_type } as WorkflowRoute);
+                  const isSelected =
+                    (selected.kind === "draft" && selected.draftId === item.id) ||
+                    (selected.kind === "workflow" && selected.workflowType === item.workflow_type);
+                  return {
+                    key: `${item.status}:${item.id || item.workflow_type}`,
+                    name: labelFor(item),
+                    id: item.workflow_type,
+                    version: item.status === "draft" ? undefined : item.definition_version,
+                    selected: isSelected,
+                    openLabel: item.status === "draft" ? "Edit" : "View",
+                    onOpen: () => onSelect(route),
+                    duplicateLabel: `Duplicate ${item.workflow_type}`,
+                    onDuplicate: () => onClone(item),
+                  };
+                })}
+              />
             </section>
           ))}
         </>
       )}
-    </div>
+    </Stack>
   );
 }

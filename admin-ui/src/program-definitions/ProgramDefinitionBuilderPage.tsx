@@ -5,6 +5,10 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyPanel } from "../components/EmptyPanel";
 import { PageState } from "../components/PageState";
 import { SplitView } from "../layout/SplitView";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { BackToList, BuilderFrame, BuilderGrid, builderHeaderClass, ReadOnlyNote, definitionStatusLabel } from "../workflows/DefinitionParts";
 import { ProgramCanvas } from "./ProgramCanvas";
 import { ProgramDefinitionLibrary } from "./ProgramDefinitionLibrary";
 import { ProgramInspector, type EditableProgramNode } from "./ProgramInspector";
@@ -538,16 +542,17 @@ export function ProgramDefinitionBuilderPage({
     );
   } else {
     detail = (
-      <div className="workflow-builder">
-        <header className="workflow-builder-header">
-          <div>
-            <h2>{currentDefinition.display_name || currentDefinition.program_type}</h2>
-            <p className="muted">
-              {status || "draft"} · {currentDefinition.program_type} ·{" "}
-              {currentDefinition.definition_version}
-              {readOnly ? " · read-only map" : ""}
-            </p>
-          </div>
+      <BuilderFrame>
+        <BackToList label="All program definitions" onBack={() => guardedNavigate({ kind: "library" })} />
+        <header className={builderHeaderClass()}>
+          <Stack gap={1}>
+            <Heading level={2}>{currentDefinition.display_name || currentDefinition.program_type}</Heading>
+            <Text type="supporting">
+              <span title={currentDefinition.program_type}>
+                {definitionStatusLabel(status)} · version {currentDefinition.definition_version}
+              </span>
+            </Text>
+          </Stack>
           {!readOnly && (
             <div className="program-actions">
               <Button variant="primary" busy={busy === "save"} onClick={() => void saveDraft()}>
@@ -566,6 +571,20 @@ export function ProgramDefinitionBuilderPage({
             </div>
           )}
         </header>
+        {readOnly && (
+          <ReadOnlyNote
+            status={status}
+            busy={busy === "clone"}
+            onDuplicate={() =>
+              void cloneProgram({
+                program_type: currentDefinition.program_type,
+                display_name: currentDefinition.display_name,
+                definition_version: currentDefinition.definition_version,
+                status: status || "built_in",
+              } as ProgramDefinitionSummary)
+            }
+          />
+        )}
         {conflict && (
           <div className="warning" role="alert">
             Conflict: {conflict}. Reload the draft before saving again.
@@ -596,7 +615,7 @@ export function ProgramDefinitionBuilderPage({
             }
           }}
         />
-        <div className="workflow-builder-grid">
+        <BuilderGrid>
           <ProgramCanvas
             graph={graph}
             selectedNodeId={selectedNodeId}
@@ -617,7 +636,7 @@ export function ProgramDefinitionBuilderPage({
             onEdgeChange={updateEdge}
             onOpenWorkflow={onOpenWorkflow}
           />
-        </div>
+        </BuilderGrid>
         <ConfirmDialog
           open={confirmActivate}
           title="Activate draft?"
@@ -627,7 +646,7 @@ export function ProgramDefinitionBuilderPage({
           onCancel={() => setConfirmActivate(false)}
           onConfirm={() => void activateDraft()}
         />
-      </div>
+      </BuilderFrame>
     );
   }
 

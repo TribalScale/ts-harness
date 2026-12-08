@@ -69,8 +69,13 @@ it("renders the selected branch from phase_order without hardcoded jira/work_ord
   expect(
     screen.queryByRole("button", { name: /work orders/i }),
   ).not.toBeInTheDocument();
-  expect(screen.getByText("prd_request@1.0.0")).toBeInTheDocument();
-  expect(screen.getByText("jira_from_prd@1.0.0")).toBeInTheDocument();
+  // Internal workflow names stay out of the row text but are on hover (title).
+  expect(strip).not.toHaveTextContent("prd_request");
+  expect(strip.querySelector('[data-pin="prd_request@1.0.0"]')).not.toBeNull();
+  expect(strip.querySelector('[data-pin="jira_from_prd@1.0.0"]')).toHaveAttribute(
+    "title",
+    expect.stringContaining("jira_from_prd@1.0.0"),
+  );
 });
 
 it("exposes alternate nodes and edges in an expandable topology view", async () => {
@@ -86,10 +91,10 @@ it("exposes alternate nodes and edges in an expandable topology view", async () 
     />,
   );
 
-  const expander = screen.getByText(/full topology/i).closest("details");
+  const expander = screen.getByText(/all phases and paths/i).closest("details");
   expect(expander).not.toBeNull();
   expect(expander).not.toHaveAttribute("open");
-  await userEvent.click(screen.getByText(/full topology/i));
+  await userEvent.click(screen.getByText(/all phases and paths/i));
   expect(expander).toHaveAttribute("open");
 
   const topology = screen.getByLabelText(/full program topology/i);
@@ -119,9 +124,9 @@ it("labels phases before the first one that ran as skipped", () => {
   );
 
   const pick = screen.getByRole("button", { name: /pick/i });
-  expect(within(pick).getByText("skipped")).toBeInTheDocument();
+  expect(within(pick).getByText("Skipped")).toBeInTheDocument();
   const release = screen.getByRole("button", { name: /release/i });
-  expect(within(release).getByText("not started")).toBeInTheDocument();
+  expect(within(release).getByText("Not started")).toBeInTheDocument();
 });
 
 it("draws a finished current phase as complete", () => {
@@ -157,9 +162,9 @@ it("falls back to payload phase keys when phase_order is absent", () => {
   );
 
   expect(
-    screen.getByRole("button", { name: /1alphasucceeded/i }),
+    screen.getByRole("button", { name: /^1\s*alpha\s*done/i }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: /2betarunning/i }),
+    screen.getByRole("button", { name: /^2\s*beta\s*in progress/i }),
   ).toBeInTheDocument();
 });

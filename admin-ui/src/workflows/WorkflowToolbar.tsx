@@ -34,44 +34,48 @@ export function WorkflowToolbar({
 }) {
   return (
     <div className="workflow-toolbar" role="toolbar" aria-label="Workflow canvas tools">
-      <Button disabled={readOnly} variant="secondary" onClick={onAddTask}>
-        Add task
-      </Button>
-      <Button disabled={readOnly} variant="secondary" onClick={onAddGate}>
-        Add gate
-      </Button>
-      <Button disabled={readOnly} variant="secondary" onClick={onAddExpand}>
-        Add expand
-      </Button>
-      <Button disabled={readOnly} variant="secondary" onClick={onAddCompensate}>
-        Add compensate
-      </Button>
-      <Button disabled={readOnly} variant="secondary" onClick={onAddWait}>
-        Add wait
-      </Button>
-      <Button disabled={readOnly} variant="secondary" onClick={onAddBarrier}>
-        Add barrier
-      </Button>
-      {onAddChildWorkflows && (
-        <Button disabled={readOnly} variant="secondary" onClick={onAddChildWorkflows}>
-          Child workflows
-        </Button>
+      {!readOnly && (
+        <>
+          <Button variant="secondary" size="sm" onClick={onAddTask}>
+            Add task
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onAddGate}>
+            Add gate
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onAddExpand}>
+            Add expand
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onAddCompensate}>
+            Add compensate
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onAddWait}>
+            Add wait
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onAddBarrier}>
+            Add barrier
+          </Button>
+          {onAddChildWorkflows && (
+            <Button variant="secondary" size="sm" onClick={onAddChildWorkflows}>
+              Child workflows
+            </Button>
+          )}
+          {onToggleFragmentPicker && (
+            <Button variant="secondary" size="sm" onClick={onToggleFragmentPicker}>
+              Insert fragment
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={onDuplicate}>
+            Duplicate selected
+          </Button>
+          <Button variant="danger" size="sm" onClick={onDelete}>
+            Delete selected
+          </Button>
+        </>
       )}
-      {onToggleFragmentPicker && (
-        <Button disabled={readOnly} variant="secondary" onClick={onToggleFragmentPicker}>
-          Insert fragment
-        </Button>
-      )}
-      <Button disabled={readOnly} variant="secondary" onClick={onDuplicate}>
-        Duplicate selected
-      </Button>
-      <Button disabled={readOnly} variant="danger" onClick={onDelete}>
-        Delete selected
-      </Button>
-      <Button variant="secondary" onClick={onFitView}>
+      <Button variant="secondary" size="sm" onClick={onFitView}>
         Fit view
       </Button>
-      {fragmentPicker?.open && (
+      {!readOnly && fragmentPicker?.open && (
         <div className="workflow-fragment-picker" role="listbox" aria-label="Active fragments">
           {fragmentPicker.error && <span className="error">{fragmentPicker.error}</span>}
           {!fragmentPicker.error && !fragmentPicker.fragments.length && (
