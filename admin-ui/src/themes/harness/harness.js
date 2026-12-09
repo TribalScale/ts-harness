@@ -158,7 +158,7 @@ export const harnessTheme = {
     "--color-warning-muted": "light-dark(#FDF1E4, #f1a6623d)",
     "--color-border": "light-dark(#E4E3DE, #ffffff1a)",
     "--color-border-emphasized": "light-dark(#C9C8C2, #50504b)",
-    "--color-border-control": "light-dark(#848484, #777777)",
+    "--color-border-control": "light-dark(#C9C8C2, #50504b)",
     "--color-skeleton": "light-dark(#DCDBD5, #50504b)",
     "--color-shadow": "light-dark(#0000001A, #0000004D)",
     "--color-tint-hover": "light-dark(#000000, #ffffff)",

@@ -114,7 +114,8 @@ describe("Metrics tab", () => {
     expect(within(tiles).getByRole("listitem", { name: "Rework per ticket" })).toHaveTextContent("Down 0.7 on the week before");
     // Internal terms stay out of the headline numbers.
     expect(tiles).not.toHaveTextContent(/arbiter|Gate disagreement|guided|triage|pre-push/i);
-    expect(screen.getByLabelText("Weekly trend")).toHaveTextContent("2026-01-05333%1.6733%");
+    expect(screen.getByLabelText("Weekly trend")).toHaveTextContent(/Week of Jan 5(, 2026)?333%1.6733%/);
+    expect(screen.getByLabelText("Weekly trend")).not.toHaveTextContent("2026-01-05");
   });
 
   it("lists the tickets by cost and opens a ticket's story", async () => {
@@ -129,9 +130,14 @@ describe("Metrics tab", () => {
     expect(rows[1]).toHaveTextContent("1 code review, 1 CI");
     expect(rows[1]).toHaveTextContent("Export the reading list");
     expect(rows[1]).not.toHaveTextContent("Alpha");
-    expect(rows[1]).toHaveTextContent("/revise");
+    expect(rows[1]).toHaveTextContent("Allowed another revision");
+    expect(rows[1]).not.toHaveTextContent("revise_grant");
     expect(rows[2]).toHaveTextContent("No");
-    await user.click(within(rows[1]).getByRole("button", { name: "Story" }));
+    await user.click(within(rows[1]).getByRole("button", { name: "Details for PROJ-2" }));
+    const details = await screen.findByLabelText("Details for PROJ-2");
+    expect(details).toHaveTextContent("Time to merge");
+    expect(details).toHaveTextContent("Waiting for you");
+    expect(details).toHaveTextContent("2 rounds (1 code review, 1 CI)");
     expect(await screen.findByLabelText("What happened")).toHaveTextContent("Revision 4");
     await user.click(screen.getByLabelText("Include running tickets"));
     await vi.waitFor(() => expect(urls.some((u) => u.includes("running=1") && u.includes("days=14"))).toBe(true));
@@ -144,7 +150,7 @@ describe("Metrics tab", () => {
     await screen.findByRole("list", { name: "Headline numbers" });
     const internals = await openInternals(user);
     const numbers = within(internals).getByRole("list", { name: "Harness numbers" });
-    expect(numbers).toHaveTextContent("1 of 2 finished · 1 needed a person (1 /revise)");
+    expect(numbers).toHaveTextContent("1 of 2 finished · 1 needed a person: Allowed another revision (1)");
     expect(numbers).toHaveTextContent("reverts 1 · Jira bugs unknown · smoke failures 0 (1 unknown) · arbiter overruled 1");
     expect(numbers).toHaveTextContent("median · mean 1 · max 2 · 1 code review, 1 CI");
     expect(numbers).toHaveTextContent("Spent on the stronger model63%of $8.00 in coding cost");

@@ -14,6 +14,12 @@ const fontFallbacks = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 export const harnessTheme = defineTheme({
   extends: harnessSettings,
   name: 'harness',
+  tokens: {
+    // Astryx 0.7.19 draws input and selector frames with a new --color-border-control token
+    // (neutral's #848484). The harness settings chose the emphasized border for those frames,
+    // so keep that look: the same light and dark values as --color-border-emphasized.
+    '--color-border-control': ['#C9C8C2', '#50504b'],
+  },
   typography: {
     body: {family: 'Inter Variable', fallbacks: fontFallbacks},
     heading: {family: 'Inter Variable', fallbacks: fontFallbacks},

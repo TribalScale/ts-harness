@@ -1,15 +1,45 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { HStack, Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
 import { apiFetch } from "../api/client";
 import type { ProgramBudget, ProgramOwnBudget } from "../api/types";
 import { money, STATUS } from "../budgets/BudgetsPage";
 import { Button } from "../components/Button";
 import { StatusPill } from "../components/StatusPill";
 
+/** The full explanation of what happens at 100%, for "How budgets work". */
 const ACTION_TEXT: Record<ProgramOwnBudget["action"], string> = {
   downgrade:
     "revisions, complex first runs and pre-push reviews use the default coding model instead of the stronger one",
   stop: "new coding jobs for its tickets wait",
 };
+
+/** What happens at 100%, short enough for one line. */
+const ACTION_SHORT: Record<ProgramOwnBudget["action"], string> = {
+  downgrade: "uses the standard model",
+  stop: "new coding jobs wait",
+};
+
+/**
+ * The one short rule line under the bar: "Warns at 80% · uses the standard model at 100%", or,
+ * once the budget is reached, what is happening now ("Budget reached · new coding jobs wait (2 waiting)").
+ */
+export function budgetRuleLine(budget: ProgramOwnBudget): string {
+  const short = ACTION_SHORT[budget.action] || ACTION_SHORT.downgrade;
+  if (budget.status === "reached") {
+    const held = budget.action === "stop" && budget.held_jobs ? ` (${budget.held_jobs} waiting)` : "";
+    return `Budget reached · ${short}${held}`;
+  }
+  return `Warns at ${budget.warn_at_percent}% · ${short} at 100%`;
+}
+
+/** Where the budget comes from, for "How budgets work". */
+export function budgetSourceWords(budget: ProgramOwnBudget): string {
+  if (budget.source === "program") return `Set for this program${budget.set_by ? ` by ${budget.set_by}` : ""}.`;
+  if (budget.source === "default") return "This program uses the default budget for every program.";
+  return "This program has no budget.";
+}
 
 function SetBudgetDialog({
   programId,
@@ -129,19 +159,32 @@ const COMPUTE_NOTE =
   "Compute is the coding workers' run time x size x price per vCPU-hour and GB-hour, an estimate at list prices " +
   "(compute_pricing in the runtime config; local Docker workers cost 0 unless priced).";
 
-/** "Model $4.20 · compute $0.31 (counts toward the budget)". */
+/**
+ * The one small spend line: "Model 27.90 USD · compute 1.39 USD · 4.10 USD this month", with
+ * "(not counted)" after compute when compute does not count toward the budget. Without the
+ * model/compute split it is just the month's spend.
+ */
 export function spendSplit(budget: ProgramOwnBudget): string {
-  if (budget.compute_spent_usd == null) return "";
   const { currency } = budget;
+  const month = `${money(budget.spent_month_usd, currency)} this month`;
+  if (budget.compute_spent_usd == null) return month;
   const model = money(budget.model_spent_usd ?? budget.spent_usd - budget.compute_spent_usd, currency);
   const compute = money(budget.compute_spent_usd, currency);
-  const counts = budget.compute_in_budgets === false ? "not counted toward the budget" : "counts toward the budget";
-  return `Model ${model} · compute ${compute} (${counts}).`;
+  const counted = budget.compute_in_budgets === false ? " (not counted)" : "";
+  return `Model ${model} · compute ${compute}${counted} · ${month}`;
+}
+
+/** Whether compute counts toward the budget, for "How budgets work" ("" when there is no split). */
+function computeWords(budget: ProgramOwnBudget): string {
+  if (budget.compute_spent_usd == null) return "";
+  return budget.compute_in_budgets === false
+    ? "Compute is shown but not counted toward the budget."
+    : "Compute counts toward the budget.";
 }
 
 /**
- * Spending: what the program has spent (model and compute, when both are known) against its
- * own budget, what happens at 100%, and a way to change it.
+ * Spending, compact: spent of budget with the bar and badge, one short rule line, the
+ * model/compute split on one small line, and the long explanation behind "How budgets work".
  */
 export function ProgramBudgetCard({
   programId,
@@ -155,20 +198,25 @@ export function ProgramBudgetCard({
   const [editing, setEditing] = useState(false);
   const { currency } = budget;
   const spent = money(budget.spent_usd, currency);
-  const month = money(budget.spent_month_usd, currency);
-  const split = spendSplit(budget);
+  const hasBudget = budget.status !== "none";
+  const compute = computeWords(budget);
 
   return (
     <section className="callout program-budget" aria-label="Program spending">
-      <strong>Spending</strong>
-      {budget.status === "none" ? (
-        <p>
-          No budget. Spent {spent} ({month} this month).
-        </p>
-      ) : (
-        <>
-          <p>
-            Spent {spent} of {money(budget.budget_usd, currency)}{" "}
+      <Stack gap={1}>
+        <HStack gap={2} align="center" hAlign="between" wrap="wrap">
+          <Text weight="semibold">Spending</Text>
+          {budget.can_set && (
+            <Button variant="secondary" onClick={() => setEditing(true)}>
+              {budget.source === "program" ? "Change budget" : "Set budget"}
+            </Button>
+          )}
+        </HStack>
+        {budget.status !== "none" ? (
+          <HStack gap={2} align="center" wrap="wrap">
+            <Text hasTabularNumbers>
+              {`Spent ${spent} of ${money(budget.budget_usd, currency)}`}
+            </Text>
             <meter
               aria-label="Program budget used"
               min={0}
@@ -177,32 +225,29 @@ export function ProgramBudgetCard({
               high={99.99}
               optimum={0}
               value={Math.min(budget.percent ?? 0, 100)}
-            />{" "}
-            {budget.percent}% <StatusPill status={STATUS[budget.status].status} label={STATUS[budget.status].label} />
-          </p>
-          <p className="muted">
-            {month} this month.{" "}
-            {budget.source === "program"
-              ? `Set for this program${budget.set_by ? ` by ${budget.set_by}` : ""}.`
-              : "Default for every program."}{" "}
-            {budget.status === "reached"
-              ? `Budget reached: ${ACTION_TEXT[budget.action]}${
-                  budget.action === "stop" && budget.held_jobs ? ` (${budget.held_jobs} waiting)` : ""
-                }.`
-              : `At ${budget.warn_at_percent}% the program's thread is warned; at 100% ${ACTION_TEXT[budget.action]}.`}
-          </p>
-        </>
-      )}
-      {split && (
-        <p className="muted program-budget-split" title={COMPUTE_NOTE}>
-          {split}
-        </p>
-      )}
-      {budget.can_set && (
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          {budget.source === "program" ? "Change budget" : "Set budget"}
-        </Button>
-      )}
+            />
+            <Text hasTabularNumbers>{`${budget.percent}%`}</Text>
+            <StatusPill status={STATUS[budget.status].status} label={STATUS[budget.status].label} />
+          </HStack>
+        ) : (
+          <Text hasTabularNumbers>{`Spent ${spent} · no budget`}</Text>
+        )}
+        {hasBudget && <Text type="supporting">{budgetRuleLine(budget)}</Text>}
+        <Text type="supporting" hasTabularNumbers>
+          {spendSplit(budget)}
+        </Text>
+        <Collapsible trigger={<Text type="supporting">How budgets work</Text>} chevronPosition="start" defaultIsOpen={false}>
+          <Stack gap={1} paddingBlockStart={1}>
+            <Text type="supporting">{budgetSourceWords(budget)}</Text>
+            {hasBudget && (
+              <Text type="supporting">
+                {`At ${budget.warn_at_percent}% the program's thread is warned; at 100% ${ACTION_TEXT[budget.action]}.`}
+              </Text>
+            )}
+            {compute && <Text type="supporting">{`${compute} ${COMPUTE_NOTE}`}</Text>}
+          </Stack>
+        </Collapsible>
+      </Stack>
       <SetBudgetDialog
         programId={programId}
         budget={budget}

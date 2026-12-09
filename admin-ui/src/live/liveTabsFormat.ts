@@ -139,6 +139,57 @@ export function attempts(count: number | null | undefined): string {
 
 // --- Metrics ------------------------------------------------------------------------------------
 
+/**
+ * How a person stepped in on a ticket, in words: every kind `ts_harness.improvement.guard`
+ * reports (INTERVENTION_KINDS), never the raw value.
+ */
+export const INTERVENTION_WORDS: Record<string, string> = {
+  decision_retry: "Asked for a retry",
+  decision_revise: "Asked for a revision",
+  decision_accept: "Accepted as it was",
+  decision_stop: "Stopped it",
+  jira_reply: "Answered on Jira",
+  revise_grant: "Allowed another revision",
+  pr_changes_requested: "Requested changes on the PR",
+  pr_closed: "Closed the PR",
+  human_change_requests: "Asked for changes",
+  accepted_by_person: "Accepted as it was",
+  stopped_by_person: "Stopped it",
+};
+
+/** One intervention kind in words ("Stepped in" for a kind this console does not know yet). */
+export function interventionWord(kind: string): string {
+  return INTERVENTION_WORDS[kind] || "Stepped in";
+}
+
+/**
+ * The "Stepped in" cell: each distinct way a person stepped in, in words, or "No" for a merged
+ * ticket nobody touched and "–" when it is not finished.
+ */
+export function steppedInWords(interventions: string[] | null | undefined, outcome: string): string {
+  const words = [...new Set((interventions || []).map(interventionWord))];
+  if (words.length > 0) return words.join(", ");
+  return outcome === "merged" ? "No" : "–";
+}
+
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "Week of Nov 23" for the backend's week start (`2026-11-23`, a Monday), with the year added
+ * when it is not this year ("Week of Dec 29, 2025"). Read as a calendar date, never shifted by
+ * the time zone; anything else is shown as it came.
+ */
+export function weekLabel(week: string, now: number = Date.now()): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(week || "");
+  if (!match) return week || "–";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return week;
+  const date = `${SHORT_MONTHS[month - 1]} ${day}`;
+  return `Week of ${year === new Date(now).getFullYear() ? date : `${date}, ${year}`}`;
+}
+
 export interface Trend {
   direction: "up" | "down" | "flat";
   /** Better for the team: true when it moved the good way. */

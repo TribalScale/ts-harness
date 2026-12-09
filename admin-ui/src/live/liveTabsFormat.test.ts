@@ -4,15 +4,19 @@ import {
   CHECK_WORDS,
   FILE_CHANGE_WORDS,
   FIX_WORDS,
+  INTERVENTION_WORDS,
   OUTCOME_WORDS,
   PROPOSAL_WORDS,
   attempts,
   groupByTicket,
+  interventionWord,
   isRunLive,
   money,
   outcomeWords,
   relativeTime,
   statusWords,
+  steppedInWords,
+  weekLabel,
   weeklyTrend,
 } from "./liveTabsFormat";
 
@@ -122,5 +126,39 @@ describe("weeklyTrend", () => {
     expect(weeklyTrend(weeks, "autonomy_rate")).toBeNull();
     expect(weeklyTrend([], "first_try_rate")).toBeNull();
     expect(weeklyTrend([weeks[0], { ...weeks[1], first_try_rate: 0.4 }], "first_try_rate")).toMatchObject({ direction: "flat", better: null });
+  });
+});
+
+describe("metrics wording", () => {
+  it("has words for every intervention kind the backend reports", () => {
+    // ts_harness.improvement.guard.INTERVENTION_KINDS
+    const kinds = [
+      "decision_retry", "decision_revise", "decision_accept", "decision_stop", "jira_reply",
+      "revise_grant", "pr_changes_requested", "pr_closed", "human_change_requests",
+      "accepted_by_person", "stopped_by_person",
+    ];
+    for (const kind of kinds) {
+      expect(INTERVENTION_WORDS[kind]).toBeTruthy();
+      expect(interventionWord(kind)).not.toMatch(/_/);
+    }
+    expect(interventionWord("decision_stop")).toBe("Stopped it");
+    expect(interventionWord("accepted_by_person")).toBe("Accepted as it was");
+    expect(interventionWord("something_new")).toBe("Stepped in");
+  });
+
+  it("says how a person stepped in once per wording, No for an untouched merge", () => {
+    expect(steppedInWords(["decision_stop", "stopped_by_person"], "stopped")).toBe("Stopped it");
+    expect(steppedInWords(["revise_grant", "pr_closed"], "stopped")).toBe("Allowed another revision, Closed the PR");
+    expect(steppedInWords([], "merged")).toBe("No");
+    expect(steppedInWords(undefined, "running")).toBe("–");
+  });
+
+  it("names a week by its first day", () => {
+    const now = Date.parse("2026-12-08T12:00:00Z");
+    expect(weekLabel("2026-11-23", now)).toBe("Week of Nov 23");
+    expect(weekLabel("2025-12-29", now)).toBe("Week of Dec 29, 2025");
+    expect(weekLabel("2026-01-05", now)).toBe("Week of Jan 5");
+    expect(weekLabel("soon", now)).toBe("soon");
+    expect(weekLabel("", now)).toBe("–");
   });
 });

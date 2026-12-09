@@ -214,7 +214,13 @@ describe("Memory page", () => {
     expect(detail).toHaveTextContent("Suggested");
     expect(detail).toHaveTextContent("Tests fail on a fresh database otherwise.");
     expect(detail).toHaveTextContent("PROJ · Project");
-    expect(detail).toHaveTextContent("Proposed byagent");
+    expect(detail).toHaveTextContent("Suggested bythe harness");
+    const about = within(detail).getByRole("region", { name: "About this note" });
+    expect(about).not.toHaveTextContent(/\bagent\b/);
+    expect(about).not.toHaveTextContent(/\d{1,2}\/\d{1,2}\/\d{4}/);
+    const created = about.querySelector("time[datetime='2026-11-20T10:00:00Z']");
+    expect(created).not.toBeNull();
+    expect(created).toHaveAttribute("title", new Date("2026-11-20T10:00:00Z").toLocaleString());
     expect(detail).toHaveTextContent("SourceDrafted from recent tickets");
     const chips = within(detail).getByRole("list", { name: "Applies to" });
     expect(within(chips).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["org/api", "tests"]);
@@ -238,7 +244,7 @@ describe("Memory page", () => {
     const history = within(detail).getByRole("region", { name: "Version history" });
     const versions = within(history).getAllByRole("listitem");
     expect(versions).toHaveLength(2);
-    expect(versions[0]).toHaveTextContent("Version 1 · agent · drafted from run wf-42");
+    expect(versions[0]).toHaveTextContent("Version 1 · The harness · drafted from run wf-42");
     expect(versions[1]).toHaveTextContent("Version 2 · lead@example.com · tightened wording");
   });
 

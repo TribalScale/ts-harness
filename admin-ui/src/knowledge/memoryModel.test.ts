@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  actorLabel,
+  actorWords,
   draftedFromWords,
   episodeWords,
   evidenceRows,
@@ -7,6 +9,7 @@ import {
   scopeWords,
   sourceWords,
   statusBadge,
+  useCountWords,
 } from "./memoryModel";
 
 describe("note wording", () => {
@@ -88,5 +91,39 @@ describe("evidence rows", () => {
   it("falls back to a short form for a workflow without a ticket key", () => {
     const [row] = evidenceRows([{ type: "workflow", ref: "14b3278b-92eb-4632-8782-842babd43546" }]);
     expect(row.text).toBe("A ticket's work");
+  });
+});
+
+describe("who suggested or approved a note", () => {
+  it("says the harness for internal agent ids", () => {
+    for (const id of ["harness-improver", "agent", "workflow-runner", "review", "coding-agent", "ci-bot", "renovate[bot]"]) {
+      expect(actorWords(id)).toBe("the harness");
+    }
+    expect(actorLabel("harness-improver")).toBe("The harness");
+  });
+
+  it("keeps a person's name or email as written", () => {
+    expect(actorWords("lead@example.com")).toBe("lead@example.com");
+    expect(actorWords("Sam Lee")).toBe("Sam Lee");
+    expect(actorWords("samlee")).toBe("samlee");
+    expect(actorLabel("lead@example.com")).toBe("lead@example.com");
+  });
+
+  it("calls the anonymous console default an admin and skips empty values", () => {
+    expect(actorWords("admin")).toBe("an admin");
+    expect(actorLabel("admin")).toBe("An admin");
+    expect(actorWords("")).toBe("");
+    expect(actorWords(null)).toBe("");
+  });
+
+  it("counts runs in words", () => {
+    expect(useCountWords(0)).toBe("No runs yet");
+    expect(useCountWords(undefined)).toBe("No runs yet");
+    expect(useCountWords(1)).toBe("1 run");
+    expect(useCountWords(4)).toBe("4 runs");
+  });
+
+  it("names the agent source in words", () => {
+    expect(sourceWords("agent")).toBe("Suggested by the harness");
   });
 });

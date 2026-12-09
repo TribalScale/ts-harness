@@ -26,12 +26,15 @@ import { fullTime, relativeTime } from "../format/relativeTime";
 import { useMediaQuery } from "../layout/useMediaQuery";
 import {
   STATUS_OPTIONS,
+  actorLabel,
+  actorWords,
   draftedFromWords,
   evidenceRows,
   kindLabel,
   scopeWords,
   sourceWords,
   statusBadge,
+  useCountWords,
   type NoteLink,
 } from "./memoryModel";
 import { NoteForm, draftFrom, payload, type NoteDraft } from "./NotesEditor";
@@ -71,6 +74,15 @@ export function memoryListUrl(filters: {
   if (filters.kind) params.set("kind", filters.kind);
   params.set("limit", String(LIST_LIMIT));
   return `/admin/knowledge/notes?${params.toString()}`;
+}
+
+/** "4 days ago", with the exact local time on hover. */
+function NoteTime({ iso }: { iso: string | null | undefined }) {
+  return (
+    <time dateTime={iso || undefined} title={fullTime(iso)}>
+      {relativeTime(iso)}
+    </time>
+  );
 }
 
 function NoteLinkView({ link }: { link: NoteLink }) {
@@ -494,15 +506,23 @@ export function MemoryPage({
               <MetadataListItem label="Scope">{scopeWords({ scope: note.scope, project_key: projectKey })}</MetadataListItem>
               {note.scope === "project" && (
                 <MetadataListItem label="Project">
-                  {detail.project ? `${detail.project.key} · ${detail.project.name}` : projectKey || note.project_id || "Unknown"}
+                  {detail.project ? `${detail.project.key} · ${detail.project.name}` : projectKey || "Not recorded"}
                 </MetadataListItem>
               )}
               <MetadataListItem label="Source">{sourceWords(note.source)}</MetadataListItem>
-              <MetadataListItem label="Used by">{`${note.use_count || 0} runs`}</MetadataListItem>
-              {note.proposed_by ? <MetadataListItem label="Proposed by">{note.proposed_by}</MetadataListItem> : null}
-              {note.approved_by ? <MetadataListItem label="Approved by">{note.approved_by}</MetadataListItem> : null}
-              {note.created_at ? <MetadataListItem label="Created">{fullTime(note.created_at)}</MetadataListItem> : null}
-              {note.updated_at ? <MetadataListItem label="Updated">{fullTime(note.updated_at)}</MetadataListItem> : null}
+              <MetadataListItem label="Used in">{useCountWords(note.use_count)}</MetadataListItem>
+              {actorLabel(note.proposed_by) ? <MetadataListItem label="Suggested by">{actorWords(note.proposed_by)}</MetadataListItem> : null}
+              {actorLabel(note.approved_by) ? <MetadataListItem label="Approved by">{actorWords(note.approved_by)}</MetadataListItem> : null}
+              {relativeTime(note.created_at) ? (
+                <MetadataListItem label="Created">
+                  <NoteTime iso={note.created_at} />
+                </MetadataListItem>
+              ) : null}
+              {relativeTime(note.updated_at) ? (
+                <MetadataListItem label="Updated">
+                  <NoteTime iso={note.updated_at} />
+                </MetadataListItem>
+              ) : null}
             </MetadataList>
           </VStack>
         </Card>
@@ -516,8 +536,8 @@ export function MemoryPage({
                 {detail.versions.map((item) => (
                   <ListItem
                     key={item.version}
-                    label={[`Version ${item.version}`, item.changed_by, item.change_reason].filter(Boolean).join(" · ")}
-                    description={item.created_at ? fullTime(item.created_at) : undefined}
+                    label={[`Version ${item.version}`, actorLabel(item.changed_by), item.change_reason].filter(Boolean).join(" · ")}
+                    description={item.created_at ? <NoteTime iso={item.created_at} /> : undefined}
                   />
                 ))}
               </List>
