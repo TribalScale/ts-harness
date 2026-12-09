@@ -1,6 +1,23 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { TrendingDown, TrendingUp, Minus } from "lucide-react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Link } from "@astryxdesign/core/Link";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import { EmptyPanel } from "../components/EmptyPanel";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
 import type {
   HarnessLoopStatus,
@@ -10,10 +27,11 @@ import type {
   MetricsSummary,
   MetricsTicket,
 } from "../api/types";
-import { OUTCOME_LABELS } from "./HistoryView";
+import { usePhone } from "./usePhone";
 import { ImprovementsPanel } from "./ImprovementsPanel";
 import { TicketStory } from "./TicketStory";
-import { formatDuration } from "./Timeline";
+import { formatDuration } from "../format/duration";
+import { FIX_BADGE, FIX_WORDS, money, outcomeWords, percent, statusWords, weeklyTrend, type Trend } from "./liveTabsFormat";
 
 export const TRIGGER_LABELS: Record<string, string> = {
   code_review: "code review",
@@ -48,6 +66,25 @@ const GUARD_LABELS: [keyof MetricsGuardSummary["signals"], string][] = [
   ["arbiter_overruled", "arbiter overruled"],
 ];
 
+/** Column widths for the tickets table (the ticket and its title take the rest). */
+const columns = stylex.create({
+  outcome: { width: "7rem" },
+  rework: { width: "9rem" },
+  cost: { width: "5.5rem" },
+  time: { width: "7.5rem" },
+  stepped: { width: "9rem" },
+  story: { width: "7rem" },
+});
+
+const ALL = "all";
+const NO_GROUP = "none";
+const PERIODS = [
+  { value: "7", label: "Last 7 days" },
+  { value: "14", label: "Last 14 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+];
+
 function count(value: number | null | undefined): string {
   return value === null || value === undefined ? "unknown" : String(value);
 }
@@ -68,83 +105,142 @@ function guardTile(guard: MetricsGuardSummary): { value: string; detail: string 
 
 function budgetTile(budget: ImprovementBudgetStatus): { value: string; detail: string } {
   if (!budget.available || budget.spent_usd === null) {
-    return { value: "unknown", detail: `cap ${dollars(budget.cap_usd)} for ${budget.month}` };
+    return { value: "unknown", detail: `cap ${money(budget.cap_usd)} for ${budget.month}` };
   }
   return {
-    value: `${dollars(budget.spent_usd)} of ${dollars(budget.cap_usd)}`,
+    value: `${money(budget.spent_usd)} of ${money(budget.cap_usd)}`,
     detail: budget.paused
       ? `${budget.month} · cap reached: improvement work paused until next month`
-      : `${budget.month} · ${dollars(budget.remaining_usd)} left · delivery budgets are separate`,
+      : `${budget.month} · ${money(budget.remaining_usd)} left · delivery budgets are separate`,
   };
-}
-
-function percent(value: number | null | undefined): string {
-  return value === null || value === undefined ? "–" : `${Math.round(value * 100)}%`;
-}
-
-function dollars(value: number | null | undefined): string {
-  return value === null || value === undefined ? "–" : `$${value.toFixed(2)}`;
 }
 
 function duration(value: number | null | undefined): string {
   return value === null || value === undefined ? "–" : formatDuration(value);
 }
 
-function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function TrendLine({ trend }: { trend: Trend | null }) {
+  if (!trend) return null;
+  const icon = trend.direction === "up" ? TrendingUp : trend.direction === "down" ? TrendingDown : Minus;
+  const color = trend.better === null ? "secondary" : trend.better ? "success" : "error";
   return (
-    <li className="metrics-tile">
-      <span className="metrics-tile-label">{label}</span>
-      <strong className="metrics-tile-value">{value}</strong>
-      {detail && <span className="muted metrics-tile-detail">{detail}</span>}
-    </li>
+    <HStack gap={1} align="center">
+      <Icon icon={icon} size="sm" color={color} />
+      <Text type="supporting">{trend.text}</Text>
+    </HStack>
   );
 }
 
-function TicketRow({ ticket }: { ticket: MetricsTicket }) {
+/** A headline number: what it is, the number, one plain line on what it means, and its trend. */
+function Headline({ label, value, line, trend }: { label: string; value: string; line: string; trend?: Trend | null }) {
+  return (
+    <Card padding={4} role="listitem" aria-label={label}>
+      <VStack gap={1}>
+        <Text type="label" color="secondary">
+          {label}
+        </Text>
+        <Text type="display-3" hasTabularNumbers>
+          {value}
+        </Text>
+        <Text type="supporting">{line}</Text>
+        <TrendLine trend={trend || null} />
+      </VStack>
+    </Card>
+  );
+}
+
+/** One harness-internal number with the detail behind it. */
+function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <Card padding={3} variant="muted" role="listitem" aria-label={label}>
+      <VStack gap={0.5}>
+        <Text type="supporting">{label}</Text>
+        <Text weight="semibold" size="lg" hasTabularNumbers>
+          {value}
+        </Text>
+        {detail && <Text type="supporting">{detail}</Text>}
+      </VStack>
+    </Card>
+  );
+}
+
+function stepIns(ticket: MetricsTicket): string {
+  if (ticket.interventions && ticket.interventions.length > 0) {
+    return ticket.interventions.map((kind) => INTERVENTION_LABELS[kind] || kind).join(", ");
+  }
+  return ticket.outcome === "merged" ? "No" : "–";
+}
+
+function TicketRow({ ticket, phone }: { ticket: MetricsTicket; phone: boolean }) {
   const [open, setOpen] = useState(false);
   const title = ticket.jira_issue_key || ticket.label;
   const triggers = Object.entries(ticket.revisions_by_trigger)
-    .map(([kind, count]) => `${count} ${TRIGGER_LABELS[kind] || kind}`)
+    .map(([kind, n]) => `${n} ${TRIGGER_LABELS[kind] || kind}`)
     .join(", ");
+  const story = ticket.program_id ? (
+    <Button
+      size="sm"
+      variant="secondary"
+      label={open ? "Hide story" : "Story"}
+      aria-expanded={open}
+      onClick={() => setOpen(!open)}
+    />
+  ) : null;
+  const outcome = ticket.outcome === "running" ? "Running" : outcomeWords(ticket.outcome);
+  if (phone) {
+    return (
+      <Card padding={4} role="listitem" aria-label={title}>
+        <VStack gap={1.5}>
+          <HStack gap={2} align="center" hAlign="between">
+            <Text weight="semibold">{title}</Text>
+            <Text type="supporting">{outcome}</Text>
+          </HStack>
+          {ticket.title && <Text>{ticket.title}</Text>}
+          <Text type="supporting">
+            {[
+              `${ticket.revisions} rework ${ticket.revisions === 1 ? "round" : "rounds"}`,
+              money(ticket.cost_usd),
+              ticket.time_to_merge_seconds !== null ? `${duration(ticket.time_to_merge_seconds)} to merge` : "",
+              `person stepped in: ${stepIns(ticket)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          {story}
+          {open && <TicketStory programId={ticket.program_id} workflowId={ticket.workflow_id} />}
+        </VStack>
+      </Card>
+    );
+  }
   return (
     <Fragment>
-      <tr>
-        <td>
-          <strong>{title}</strong>
-          <div className="muted metrics-ticket-meta">
-            {ticket.program_label}
-            {ticket.repo ? ` · ${ticket.repo}` : ""}
-          </div>
-        </td>
-        <td>{ticket.outcome === "running" ? "Running" : OUTCOME_LABELS[ticket.outcome] || ticket.outcome}</td>
-        <td>
-          {ticket.revisions}
-          {triggers && <div className="muted metrics-ticket-meta">{triggers}</div>}
-        </td>
-        <td>{dollars(ticket.cost_usd)}</td>
-        <td>{duration(ticket.time_to_merge_seconds)}</td>
-        <td>{formatDuration(ticket.you_seconds)}</td>
-        <td>
-          {ticket.interventions && ticket.interventions.length > 0
-            ? ticket.interventions.map((kind) => INTERVENTION_LABELS[kind] || kind).join(", ")
-            : ticket.outcome === "merged"
-              ? "No"
-              : "–"}
-        </td>
-        <td>
-          {ticket.program_id && (
-            <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-              {open ? "Hide story" : "Story"}
-            </button>
-          )}
-        </td>
-      </tr>
+      <TableRow>
+        <TableCell>
+          <VStack gap={0.5}>
+            <Text weight="semibold">{title}</Text>
+            {ticket.title && <Text maxLines={2}>{ticket.title}</Text>}
+            {ticket.repo && <Text type="supporting">{ticket.repo}</Text>}
+          </VStack>
+        </TableCell>
+        <TableCell>{outcome}</TableCell>
+        <TableCell>
+          <VStack gap={0.5}>
+            <Text hasTabularNumbers>{ticket.revisions}</Text>
+            {triggers && <Text type="supporting">{triggers}</Text>}
+          </VStack>
+        </TableCell>
+        <TableCell>{money(ticket.cost_usd)}</TableCell>
+        <TableCell>{duration(ticket.time_to_merge_seconds)}</TableCell>
+        <TableCell>{formatDuration(ticket.you_seconds)}</TableCell>
+        <TableCell>{stepIns(ticket)}</TableCell>
+        <TableCell>{story}</TableCell>
+      </TableRow>
       {open && (
-        <tr>
-          <td colSpan={8}>
+        <TableRow>
+          <TableCell colSpan={8}>
             <TicketStory programId={ticket.program_id} workflowId={ticket.workflow_id} />
-          </td>
-        </tr>
+          </TableCell>
+        </TableRow>
       )}
     </Fragment>
   );
@@ -152,144 +248,205 @@ function TicketRow({ ticket }: { ticket: MetricsTicket }) {
 
 function GroupsTable({ groupBy, groups }: { groupBy: string; groups: { value: string; tickets: number; summary: MetricsSummary }[] }) {
   return (
-    <section className="metrics-trend" aria-label="By version">
-      <h3>By {groupBy}</h3>
-      <table className="metrics-table">
-        <thead>
-          <tr>
-            <th>Value</th>
-            <th>Tickets</th>
-            <th>Merged without a person</th>
-            <th>First-try pass</th>
-            <th>Problems after merge</th>
-            <th>Cost per ticket</th>
-            <th>Time to merge</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((g) => (
-            <tr key={g.value}>
-              <td>{g.value}</td>
-              <td>{g.tickets}</td>
-              <td>{percent(g.summary.autonomy?.rate)}</td>
-              <td>{percent(g.summary.first_try_rate)}</td>
-              <td>{g.summary.guard ? guardTile(g.summary.guard).value : "–"}</td>
-              <td>{dollars(g.summary.cost_usd.median)}</td>
-              <td>{duration(g.summary.time_to_merge_seconds.median)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+    <VStack gap={2} as="section" aria-label="By version">
+      <Heading level={4}>By {groupBy}</Heading>
+      <VStack isScrollable>
+        <Table density="compact">
+          <TableHeader>
+            <TableRow>
+              <TableHeaderCell>Value</TableHeaderCell>
+              <TableHeaderCell>Tickets</TableHeaderCell>
+              <TableHeaderCell>Merged without a person</TableHeaderCell>
+              <TableHeaderCell>First-try pass</TableHeaderCell>
+              <TableHeaderCell>Problems after merge</TableHeaderCell>
+              <TableHeaderCell>Cost per ticket</TableHeaderCell>
+              <TableHeaderCell>Time to merge</TableHeaderCell>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {groups.map((g) => (
+              <TableRow key={g.value}>
+                <TableCell>{g.value}</TableCell>
+                <TableCell>{g.tickets}</TableCell>
+                <TableCell>{percent(g.summary.autonomy?.rate)}</TableCell>
+                <TableCell>{percent(g.summary.first_try_rate)}</TableCell>
+                <TableCell>{g.summary.guard ? guardTile(g.summary.guard).value : "–"}</TableCell>
+                <TableCell>{money(g.summary.cost_usd.median)}</TableCell>
+                <TableCell>{duration(g.summary.time_to_merge_seconds.median)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </VStack>
+    </VStack>
   );
 }
-
-const FIX_LABELS: Record<string, string> = {
-  none: "not started",
-  not_fixable: "needs a person (not a code fix)",
-  needs_human: "needs a person",
-  started: "self-fix running",
-  pr_open: "draft PR open",
-  merged: "merged",
-  closed: "PR closed",
-  failed: "self-fix failed",
-};
 
 /** Bugs the harness filed against its own repository, and its self-fix PRs (a person always merges). */
 export function HarnessLoopSection({ loop }: { loop: HarnessLoopStatus }) {
   const { settings } = loop;
   if (!settings.repo) {
     return (
-      <section className="metrics-trend" aria-label="Harness issues">
-        <h3>Harness issues</h3>
-        <p className="muted">Off: set TS_HARNESS_SELF_REPO to let the harness file bugs against its own repository.</p>
+      <VStack gap={1} as="section" aria-label="Harness issues">
+        <Heading level={4}>Harness issues</Heading>
+        <Text type="supporting">Not set up.</Text>
         {loop.problems.map((p) => (
-          <p key={p} className="muted">{p}</p>
+          <Text key={p} type="supporting">
+            {p}
+          </Text>
         ))}
-      </section>
+      </VStack>
     );
   }
   const limits = loop.limits;
   return (
-    <section className="metrics-trend" aria-label="Harness issues">
-      <h3>Harness issues</h3>
-      <p className="muted">
+    <VStack gap={2} as="section" aria-label="Harness issues">
+      <Heading level={4}>Harness issues</Heading>
+      <Text type="supporting">
         {settings.repo} · filing {settings.file_issues ? "on" : "off"} · self-fix {settings.self_fix ? "on" : "off"} into{" "}
         {settings.branch}
         {limits ? ` · ${limits.open_fixes} of ${limits.max_open} self-fix PRs open · ${limits.fixes_last_7_days} of ${limits.max_per_week} this week` : ""}
-      </p>
-      {!loop.available && <p className="muted">The harness issue ledger could not be read.</p>}
+      </Text>
+      {!loop.available && <Text type="supporting">The harness issue list could not be read.</Text>}
       {loop.problems.length > 0 && (
-        <ul aria-label="Harness loop setup">
+        <VStack gap={1} role="list" aria-label="Harness loop setup">
           {loop.problems.map((p) => (
-            <li key={p}>{p}</li>
+            <Text key={p} role="listitem">
+              {p}
+            </Text>
           ))}
-        </ul>
+        </VStack>
       )}
       {loop.issues.length === 0 ? (
-        <p className="muted">No harness issues filed.</p>
+        <Text type="supporting">No harness issues filed.</Text>
       ) : (
-        <table className="metrics-table">
-          <thead>
-            <tr>
-              <th>Issue</th>
-              <th>Component</th>
-              <th>Seen</th>
-              <th>Self-fix</th>
-              <th>PR</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loop.issues.map((issue) => (
-              <tr key={issue.id}>
-                <td>
-                  {issue.issue_url ? (
-                    <a href={issue.issue_url} target="_blank" rel="noreferrer">
-                      #{issue.issue_number}
-                    </a>
-                  ) : (
-                    "not filed yet"
-                  )}{" "}
-                  <span className="pill">Harness issue</span> {issue.issue_state === "closed" ? "(closed) " : ""}
-                  {issue.title}
-                </td>
-                <td>{issue.component}</td>
-                <td>{issue.occurrences}×</td>
-                <td title={issue.fix_reason || undefined}>{FIX_LABELS[issue.fix_status] || issue.fix_status}</td>
-                <td>
-                  {issue.fix_pr_url ? (
-                    <a href={issue.fix_pr_url} target="_blank" rel="noreferrer">
-                      PR
-                    </a>
-                  ) : (
-                    "–"
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <VStack isScrollable>
+          <Table density="compact">
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell>Issue</TableHeaderCell>
+                <TableHeaderCell>Component</TableHeaderCell>
+                <TableHeaderCell>Seen</TableHeaderCell>
+                <TableHeaderCell>Self-fix</TableHeaderCell>
+                <TableHeaderCell>PR</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loop.issues.map((issue) => (
+                <TableRow key={issue.id}>
+                  <TableCell>
+                    <HStack gap={1.5} align="center" wrap="wrap">
+                      {issue.issue_url ? (
+                        <Link href={issue.issue_url} target="_blank">
+                          #{issue.issue_number}
+                        </Link>
+                      ) : (
+                        <Text>not filed yet</Text>
+                      )}
+                      <Badge variant="purple" label="Harness issue" />
+                      <Text>
+                        {issue.issue_state === "closed" ? "(closed) " : ""}
+                        {issue.title}
+                      </Text>
+                    </HStack>
+                  </TableCell>
+                  <TableCell>
+                    <Text type="code">{issue.component}</Text>
+                  </TableCell>
+                  <TableCell>{issue.occurrences}×</TableCell>
+                  <TableCell>
+                    <Badge variant={FIX_BADGE[issue.fix_status] || "neutral"} label={statusWords(FIX_WORDS, issue.fix_status)} />
+                    {issue.fix_reason && <Text type="supporting"> {issue.fix_reason}</Text>}
+                  </TableCell>
+                  <TableCell>
+                    {issue.fix_pr_url ? (
+                      <Link href={issue.fix_pr_url} target="_blank">
+                        PR
+                      </Link>
+                    ) : (
+                      "–"
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </VStack>
       )}
-    </section>
+    </VStack>
   );
 }
 
-/** Delivery quality: first-try pass rate, revisions, time to merge, review catch rate, gate disagreement, cost. */
+/** The harness's own numbers: who stepped in, post-merge checks, review internals, spend. */
+function InternalTiles({ data }: { data: MetricsResponse }) {
+  const s = data.summary;
+  const triggers = Object.entries(s.revisions.by_trigger)
+    .map(([kind, n]) => `${n} ${TRIGGER_LABELS[kind] || kind}`)
+    .join(", ");
+  return (
+    <Grid columns={{ minWidth: 160, max: 3 }} gap={2} role="list" aria-label="Harness numbers">
+      {s.autonomy && (
+        <Tile
+          label="Merged without a person"
+          value={percent(s.autonomy.rate)}
+          detail={`${s.autonomy.autonomous} of ${s.finished} finished · ${s.autonomy.intervened} needed a person${
+            Object.keys(s.autonomy.by_kind).length
+              ? ` (${Object.entries(s.autonomy.by_kind)
+                  .map(([kind, n]) => `${n} ${INTERVENTION_LABELS[kind] || kind}`)
+                  .join(", ")})`
+              : ""
+          }`}
+        />
+      )}
+      {s.guard && <Tile label="Problems after merge" {...guardTile(s.guard)} />}
+      <Tile
+        label="Revisions per ticket"
+        value={s.revisions.median === null ? "–" : String(s.revisions.median)}
+        detail={`median · mean ${s.revisions.mean ?? "–"} · max ${s.revisions.max ?? "–"}${triggers ? ` · ${triggers}` : ""}`}
+      />
+      <Tile label="Waiting for a person" value={percent(s.you_share)} detail="of the time to merge" />
+      {s.reviewed_runs > 0 && (
+        <Tile
+          label="Pre-push review catch rate"
+          value={percent(s.review_catch_rate)}
+          detail={`${s.review_fixed} blocking issues fixed over ${s.reviewed_runs} reviewed runs`}
+        />
+      )}
+      {s.gate_compared > 0 && (
+        <Tile
+          label="Gate disagreement"
+          value={percent(s.gate_disagreement_rate)}
+          detail={`code review blocked ${s.gate_disagreed} of ${s.gate_compared} runs the pre-push review passed`}
+        />
+      )}
+      <Tile
+        label="Spent on the stronger model"
+        value={percent(s.strong_cost_share)}
+        detail={`of ${money(s.cost_usd.total)} in coding cost`}
+      />
+      <Tile label="Lost coding jobs" value={String(s.lost_jobs)} detail={`of ${s.coding_runs} coding runs`} />
+      {data.improvement_budget && <Tile label="Improvement budget" {...budgetTile(data.improvement_budget)} />}
+    </Grid>
+  );
+}
+
+/** Delivery quality: headline numbers first, the harness's own numbers tucked away below. */
 export function MetricsView() {
   const [days, setDays] = useState("14");
-  const [project, setProject] = useState("");
-  const [repo, setRepo] = useState("");
+  const [project, setProject] = useState(ALL);
+  const [repo, setRepo] = useState(ALL);
   const [running, setRunning] = useState(false);
-  const [groupBy, setGroupBy] = useState("");
+  const [groupBy, setGroupBy] = useState(NO_GROUP);
   const [data, setData] = useState<MetricsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const phone = usePhone();
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ days });
-    if (project) params.set("project", project);
-    if (repo) params.set("repo", repo);
+    if (project !== ALL) params.set("project", project);
+    if (repo !== ALL) params.set("repo", repo);
     if (running) params.set("running", "1");
-    if (groupBy) params.set("group_by", groupBy);
+    if (groupBy !== NO_GROUP) params.set("group_by", groupBy);
     try {
       setData(await apiFetch<MetricsResponse>(`/admin/metrics?${params.toString()}`));
       setError(null);
@@ -305,173 +462,181 @@ export function MetricsView() {
   const facets = data?.facets || { projects: [], repos: [] };
   const groupKeys = facets.group_keys || [];
   const s = data?.summary;
-  const triggers = s
-    ? Object.entries(s.revisions.by_trigger)
-        .map(([kind, count]) => `${count} ${TRIGGER_LABELS[kind] || kind}`)
-        .join(", ")
-    : "";
   const weeks = data?.weekly || [];
-  const maxRevisions = Math.max(1, ...weeks.map((w) => w.revisions_mean));
+  const tickets = data?.tickets || [];
   return (
-    <section aria-label="Metrics">
-      <div className="history-filters">
-        <label>
-          <span>Period</span>
-          <select aria-label="Period" value={days} onChange={(e) => setDays(e.target.value)}>
-            <option value="7">the last 7 days</option>
-            <option value="14">the last 14 days</option>
-            <option value="30">the last 30 days</option>
-            <option value="90">the last 90 days</option>
-          </select>
-        </label>
-        <label>
-          <span>Project</span>
-          <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">All</option>
-            {facets.projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Repository</span>
-          <select aria-label="Repository" value={repo} onChange={(e) => setRepo(e.target.value)}>
-            <option value="">All</option>
-            {facets.repos.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Group by</span>
-          <select aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
-            <option value="">Nothing</option>
-            {groupKeys.map((key) => (
-              <option key={key} value={key}>
-                {key}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="metrics-running">
-          <input type="checkbox" checked={running} onChange={(e) => setRunning(e.target.checked)} />
-          <span>Include running tickets</span>
-        </label>
-      </div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
+    <VStack as="section" gap={5} aria-label="Metrics">
+      <HStack gap={3} wrap="wrap" align="end">
+        <Selector label="Period" options={PERIODS} value={days} onChange={setDays} width={170} />
+        <Selector
+          label="Project"
+          options={[{ value: ALL, label: "All" }, ...(facets.projects || []).map((p) => ({ value: p, label: p }))]}
+          value={project}
+          onChange={setProject}
+          width={170}
+        />
+        <Selector
+          label="Repository"
+          options={[{ value: ALL, label: "All" }, ...(facets.repos || []).map((r) => ({ value: r, label: r }))]}
+          value={repo}
+          onChange={setRepo}
+          width={190}
+        />
+        <CheckboxInput label="Include running tickets" value={running} onChange={(checked) => setRunning(checked)} />
+      </HStack>
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
       {!data && !error && <LoadingState label="Loading metrics" size="page" />}
       {s && (
-        <ul className="metrics-tiles" aria-label="Headline numbers">
+        <Grid columns={{ minWidth: 160, max: 3 }} gap={3} role="list" aria-label="Headline numbers">
           {s.autonomy && (
-            <Tile
-              label="Merged without a person"
+            <Headline
+              label="Merged without help"
               value={percent(s.autonomy.rate)}
-              detail={`${s.autonomy.autonomous} of ${s.finished} finished · ${s.autonomy.intervened} needed a person${
-                Object.keys(s.autonomy.by_kind).length
-                  ? ` (${Object.entries(s.autonomy.by_kind)
-                      .map(([kind, n]) => `${n} ${INTERVENTION_LABELS[kind] || kind}`)
-                      .join(", ")})`
-                  : ""
-              }`}
+              line={`${s.autonomy.autonomous} of ${s.finished} finished tickets merged without anyone stepping in.`}
+              trend={weeklyTrend(weeks, "autonomy_rate")}
             />
           )}
-          {s.guard && <Tile label="Problems after merge" {...guardTile(s.guard)} />}
-          <Tile
-            label="First-try pass"
+          <Headline
+            label="Passed first time"
             value={percent(s.first_try_rate)}
-            detail={`${s.first_try} of ${s.finished} finished merged with no revision`}
+            line={`${s.first_try} of ${s.finished} finished tickets merged with no rework.`}
+            trend={weeklyTrend(weeks, "first_try_rate")}
           />
-          <Tile
-            label="Revisions per ticket"
-            value={s.revisions.median === null ? "–" : String(s.revisions.median)}
-            detail={`median · mean ${s.revisions.mean ?? "–"} · max ${s.revisions.max ?? "–"}${triggers ? ` · ${triggers}` : ""}`}
-          />
-          <Tile
+          <Headline
             label="Time to merge"
             value={duration(s.time_to_merge_seconds.median)}
-            detail={`median over ${s.merged} merged · waiting for a person ${percent(s.you_share)} of the time`}
+            line={`Typical time from first code to merged, over ${s.merged} merged ${s.merged === 1 ? "ticket" : "tickets"}.`}
           />
-          <Tile
-            label="Pre-push review catch rate"
-            value={percent(s.review_catch_rate)}
-            detail={`${s.review_fixed} blocking issues fixed over ${s.reviewed_runs} reviewed runs`}
-          />
-          <Tile
-            label="Gate disagreement"
-            value={percent(s.gate_disagreement_rate)}
-            detail={`code review blocked ${s.gate_disagreed} of ${s.gate_compared} runs the pre-push review passed`}
-          />
-          <Tile
+          <Headline
             label="Cost per ticket"
-            value={dollars(s.cost_usd.median)}
-            detail={`median · ${dollars(s.cost_usd.total)} total · ${percent(s.strong_cost_share)} on the stronger model`}
+            value={money(s.cost_usd.median)}
+            line={`Typical coding cost per ticket; ${money(s.cost_usd.total)} in total.`}
           />
-          <Tile label="Lost coding jobs" value={String(s.lost_jobs)} detail={`of ${s.coding_runs} coding runs`} />
-          {data?.improvement_budget && <Tile label="Improvement budget" {...budgetTile(data.improvement_budget)} />}
-        </ul>
+          {s.guard && (
+            <Headline
+              label="Problems after merge"
+              value={guardTile(s.guard).value}
+              line={`${s.guard.tickets_with_problems} of ${s.guard.merged} merged tickets had a problem within ${s.guard.window_days} days.`}
+            />
+          )}
+          <Headline
+            label="Rework per ticket"
+            value={s.revisions.median === null ? "–" : String(s.revisions.median)}
+            line="Typical number of fix-up rounds before a ticket was done."
+            trend={weeklyTrend(weeks, "revisions_mean", false)}
+          />
+        </Grid>
       )}
-      {data?.harness_loop && <HarnessLoopSection loop={data.harness_loop} />}
-      {data?.groups && data.groups.length > 0 && <GroupsTable groupBy={data.group_by || groupBy} groups={data.groups} />}
-      <ImprovementsPanel />
       {weeks.length > 1 && (
-        <section className="metrics-trend" aria-label="Weekly trend">
-          <h3>By week</h3>
-          <table className="metrics-table">
-            <thead>
-              <tr>
-                <th>Week of</th>
-                <th>Tickets</th>
-                <th>First-try pass</th>
-                <th>Revisions per ticket (mean)</th>
-                <th>Merged without a person</th>
-              </tr>
-            </thead>
-            <tbody>
-              {weeks.map((w) => (
-                <tr key={w.week}>
-                  <td>{w.week}</td>
-                  <td>{w.tickets}</td>
-                  <td>
-                    <span className="metrics-bar" style={{ width: `${((w.first_try_rate || 0) * 6).toFixed(2)}rem` }} />
-                    {percent(w.first_try_rate)}
-                  </td>
-                  <td>
-                    <span className="metrics-bar metrics-bar-revisions" style={{ width: `${((w.revisions_mean / maxRevisions) * 6).toFixed(2)}rem` }} />
-                    {w.revisions_mean}
-                  </td>
-                  <td>{percent(w.autonomy_rate)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+        <VStack gap={2} as="section" aria-label="Weekly trend">
+          <Heading level={3}>By week</Heading>
+          <VStack isScrollable>
+            <Table density="compact">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Week of</TableHeaderCell>
+                  <TableHeaderCell>Tickets</TableHeaderCell>
+                  <TableHeaderCell>Passed first time</TableHeaderCell>
+                  <TableHeaderCell>Rework per ticket</TableHeaderCell>
+                  <TableHeaderCell>Merged without help</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {weeks.map((w) => (
+                  <TableRow key={w.week}>
+                    <TableCell>{w.week}</TableCell>
+                    <TableCell>{w.tickets}</TableCell>
+                    <TableCell>{percent(w.first_try_rate)}</TableCell>
+                    <TableCell>{w.revisions_mean}</TableCell>
+                    <TableCell>{percent(w.autonomy_rate)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </VStack>
+        </VStack>
       )}
-      {data && !data.tickets.length && <EmptyPanel compact title="No tickets finished in this period." />}
-      {data && data.tickets.length > 0 && (
-        <table className="metrics-table" aria-label="Tickets by cost">
-          <thead>
-            <tr>
-              <th>Ticket</th>
-              <th>Outcome</th>
-              <th>Revisions</th>
-              <th>Cost</th>
-              <th>Time to merge</th>
-              <th>Waiting for you</th>
-              <th>Person stepped in</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.tickets.map((ticket) => (
-              <TicketRow key={ticket.workflow_id} ticket={ticket} />
+      {data && (
+        <VStack gap={2} as="section" aria-label="Tickets">
+          <Heading level={3}>Tickets, most expensive first</Heading>
+          {!tickets.length && (
+            <EmptyPanel
+              compact
+              title="No tickets finished in this period."
+              description="Numbers appear here once tickets finish. Try a longer period."
+            />
+          )}
+          {tickets.length > 0 &&
+            (phone ? (
+              <VStack gap={2} role="list" aria-label="Tickets by cost">
+                {tickets.map((ticket) => (
+                  <TicketRow key={ticket.workflow_id} ticket={ticket} phone />
+                ))}
+              </VStack>
+            ) : (
+              <Table aria-label="Tickets by cost" density="compact">
+                <colgroup>
+                  <col />
+                  <col {...stylex.props(columns.outcome)} />
+                  <col {...stylex.props(columns.rework)} />
+                  <col {...stylex.props(columns.cost)} />
+                  <col {...stylex.props(columns.time)} />
+                  <col {...stylex.props(columns.time)} />
+                  <col {...stylex.props(columns.stepped)} />
+                  <col {...stylex.props(columns.story)} />
+                </colgroup>
+                <TableHeader>
+                  <TableRow>
+                    <TableHeaderCell>Ticket</TableHeaderCell>
+                    <TableHeaderCell>Outcome</TableHeaderCell>
+                    <TableHeaderCell>Rework</TableHeaderCell>
+                    <TableHeaderCell>Cost</TableHeaderCell>
+                    <TableHeaderCell>Time to merge</TableHeaderCell>
+                    <TableHeaderCell>Waiting for you</TableHeaderCell>
+                    <TableHeaderCell>Person stepped in</TableHeaderCell>
+                    <TableHeaderCell>
+                      <Text type="inherit">Story</Text>
+                    </TableHeaderCell>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {tickets.map((ticket) => (
+                    <TicketRow key={ticket.workflow_id} ticket={ticket} phone={false} />
+                  ))}
+                </TableBody>
+              </Table>
             ))}
-          </tbody>
-        </table>
+        </VStack>
       )}
-    </section>
+      {data && (
+        <Card padding={4}>
+          <Collapsible
+            defaultIsOpen={false}
+            trigger={
+              <VStack gap={0.5}>
+                <Text weight="semibold">How the harness is doing</Text>
+                <Text type="supporting">Review internals, post-merge checks, self-improvement and spend.</Text>
+              </VStack>
+            }
+          >
+            <VStack gap={5} paddingBlockStart={3} aria-label="How the harness is doing">
+              {s && <InternalTiles data={data} />}
+              {data.harness_loop && <HarnessLoopSection loop={data.harness_loop} />}
+              <VStack gap={2}>
+                <Selector
+                  label="Group by"
+                  options={[{ value: NO_GROUP, label: "Nothing" }, ...groupKeys.map((key) => ({ value: key, label: key }))]}
+                  value={groupBy}
+                  onChange={setGroupBy}
+                  width={phone ? "100%" : 260}
+                />
+                {data.groups && data.groups.length > 0 && <GroupsTable groupBy={data.group_by || groupBy} groups={data.groups} />}
+              </VStack>
+              <ImprovementsPanel />
+            </VStack>
+          </Collapsible>
+        </Card>
+      )}
+    </VStack>
   );
 }

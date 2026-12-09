@@ -1,11 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import type { HistoryItem, HistoryResponse } from "../api/types";
-import { StatusPill, type SemanticStatus } from "../components/StatusPill";
-import { Timeline, formatDuration } from "./Timeline";
+import type { SemanticStatus } from "../components/StatusPill";
 import { EmptyPanel } from "../components/EmptyPanel";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { SkeletonRows } from "../components/LoadingState";
+import { usePhone } from "./usePhone";
+import { formatDuration } from "../format/duration";
+import { ticketTitle } from "./liveFormat";
+import { OUTCOME_BADGE, OUTCOME_WORDS, attempts, money, outcomeWords, relativeTime } from "./liveTabsFormat";
+import { Timeline } from "./Timeline";
 
+/** Outcome words for older callers (the program board's earlier attempts). */
 export const OUTCOME_LABELS: Record<string, string> = {
   merged: "Merged",
   accepted: "Accepted",
@@ -26,56 +44,177 @@ export const OUTCOME_STATUS: Record<string, SemanticStatus> = {
   replaced: "muted",
 };
 
-function finishedLabel(iso?: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+/** Column widths for the desktop table (the title takes the rest). */
+const columns = stylex.create({
+  ticket: { width: "7rem" },
+  outcome: { width: "7rem" },
+  finished: { width: "6.5rem" },
+  took: { width: "6.5rem" },
+  attempts: { width: "6.5rem" },
+  cost: { width: "5rem" },
+  details: { width: "15.5rem" },
+});
+
+const ALL = "all";
+const PERIODS = [
+  { value: "7", label: "Last 7 days" },
+  { value: "14", label: "Last 14 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+];
+const OUTCOME_FILTERS = ["merged", "accepted", "stopped", "cancelled", "failed", "replaced", "done"];
+
+function choices(values: string[], allLabel = "All"): { value: string; label: string }[] {
+  return [{ value: ALL, label: allLabel }, ...values.map((value) => ({ value, label: value }))];
 }
 
-function HistoryRow({ item }: { item: HistoryItem }) {
-  const [open, setOpen] = useState(false);
-  const title = item.jira_issue_key || item.label;
+function finishedOn(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+function OutcomeBadge({ item }: { item: HistoryItem }) {
   const outcome = item.outcome || "done";
+  return <Badge variant={OUTCOME_BADGE[outcome] || "neutral"} label={outcomeWords(outcome)} />;
+}
+
+/** The pull request, program and timeline toggle for one run. */
+function RowActions({ item, open, onToggle }: { item: HistoryItem; open: boolean; onToggle: () => void }) {
+  const name = item.jira_issue_key || ticketTitle(item) || "run";
   return (
-    <li className="history-row">
-      <div className="history-row-head">
-        <strong>{title}</strong>
-        <StatusPill status={OUTCOME_STATUS[outcome] || "neutral"} label={OUTCOME_LABELS[outcome] || outcome} />
-        {item.decided_by && <span className="muted">by {item.decided_by}</span>}
-      </div>
-      <div className="muted history-row-meta">
-        {item.program_label}
-        {item.repo ? ` · ${item.repo}` : ""}
-        {item.finished_at ? ` · finished ${finishedLabel(item.finished_at)}` : ""}
-      </div>
-      <div className="history-row-facts">
-        <span>Took {formatDuration(item.elapsed_seconds)}</span>
-        <span>{item.revisions} revisions{item.stronger_model ? " (stronger model)" : ""}</span>
-        {item.pr_url && (
-          <a href={item.pr_url} target="_blank" rel="noreferrer">
-            Pull request
-          </a>
-        )}
-        {item.program_id && <a href={`#/programs/${item.program_id}`}>Program</a>}
-        <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Hide timeline" : "Timeline"}
-        </button>
-      </div>
-      {open && <Timeline bars={item.timeline} label={`${title} timeline`} />}
-    </li>
+    <HStack gap={3} align="center" wrap="wrap">
+      <Button
+        size="sm"
+        variant="secondary"
+        label={open ? "Hide timeline" : "Timeline"}
+        aria-label={open ? `Hide timeline for ${name}` : `Timeline for ${name}`}
+        aria-expanded={open}
+        onClick={onToggle}
+      />
+      {item.pr_url && (
+        <Link href={item.pr_url} target="_blank" type="supporting">
+          Pull request
+        </Link>
+      )}
+      {item.program_id && (
+        <Link href={`#/programs/${item.program_id}`} type="supporting">
+          Program
+        </Link>
+      )}
+    </HStack>
+  );
+}
+
+/** Timeline and the run's details (repository, program, who decided, when exactly). */
+function RunDetail({ item }: { item: HistoryItem }) {
+  const name = item.jira_issue_key || item.label;
+  return (
+    <VStack gap={3} paddingBlock={2}>
+      <MetadataList columns="multi">
+        {item.program_label ? <MetadataListItem label="Program">{item.program_label}</MetadataListItem> : null}
+        {item.repo ? <MetadataListItem label="Repository">{item.repo}</MetadataListItem> : null}
+        {item.project ? <MetadataListItem label="Project">{item.project}</MetadataListItem> : null}
+        {item.finished_at ? <MetadataListItem label="Finished">{finishedOn(item.finished_at)}</MetadataListItem> : null}
+        {item.decided_by ? <MetadataListItem label="Decided by">{item.decided_by}</MetadataListItem> : null}
+      </MetadataList>
+      <Timeline bars={item.timeline || []} label={`${name} timeline`} />
+    </VStack>
+  );
+}
+
+function facts(item: HistoryItem, now: number): string[] {
+  return [
+    item.finished_at ? `Finished ${relativeTime(item.finished_at, now)}` : "",
+    `took ${formatDuration(item.elapsed_seconds)}`,
+    attempts(item.attempt || item.revisions + 1),
+    item.cost_usd !== undefined && item.cost_usd !== null ? money(item.cost_usd) : "",
+  ].filter(Boolean);
+}
+
+/** Phone: one stacked card per run. */
+function RunCard({ item, now }: { item: HistoryItem; now: number }) {
+  const [open, setOpen] = useState(false);
+  const title = ticketTitle(item);
+  return (
+    <Card padding={4} role="listitem" aria-label={item.jira_issue_key || title}>
+      <VStack gap={2}>
+        <HStack gap={2} align="center" hAlign="between">
+          <Text type="supporting" weight="semibold">
+            {item.jira_issue_key || "Work order"}
+          </Text>
+          <OutcomeBadge item={item} />
+        </HStack>
+        <Text weight="semibold">{title || item.label}</Text>
+        <Text type="supporting">{facts(item, now).join(" · ")}</Text>
+        <RowActions item={item} open={open} onToggle={() => setOpen(!open)} />
+        {open && <RunDetail item={item} />}
+      </VStack>
+    </Card>
+  );
+}
+
+/** Desktop: one compact table row per run, the timeline opening underneath. */
+function RunRow({ item, now }: { item: HistoryItem; now: number }) {
+  const [open, setOpen] = useState(false);
+  const title = ticketTitle(item);
+  return (
+    <Fragment>
+      <TableRow>
+        <TableCell>
+          <Text weight="semibold" textWrap="nowrap">
+            {item.jira_issue_key || "Work order"}
+          </Text>
+        </TableCell>
+        <TableCell>
+          <Text maxLines={2}>{title || item.label}</Text>
+        </TableCell>
+        <TableCell>
+          <OutcomeBadge item={item} />
+        </TableCell>
+        <TableCell>
+          <Text type="supporting" textWrap="nowrap">
+            {relativeTime(item.finished_at, now) || "–"}
+          </Text>
+        </TableCell>
+        <TableCell>
+          <Text hasTabularNumbers textWrap="nowrap">
+            {formatDuration(item.elapsed_seconds)}
+          </Text>
+        </TableCell>
+        <TableCell>
+          <Text hasTabularNumbers>{item.attempt || item.revisions + 1}</Text>
+        </TableCell>
+        <TableCell>
+          <Text hasTabularNumbers>{money(item.cost_usd)}</Text>
+        </TableCell>
+        <TableCell>
+          <RowActions item={item} open={open} onToggle={() => setOpen(!open)} />
+        </TableCell>
+      </TableRow>
+      {open && (
+        <TableRow>
+          <TableCell colSpan={8}>
+            <RunDetail item={item} />
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
   );
 }
 
 /** Finished tickets and work orders across programs, filterable and searchable. */
 export function HistoryView() {
   const [days, setDays] = useState("14");
-  const [project, setProject] = useState("");
-  const [repo, setRepo] = useState("");
-  const [outcome, setOutcome] = useState("");
+  const [project, setProject] = useState(ALL);
+  const [repo, setRepo] = useState(ALL);
+  const [outcome, setOutcome] = useState(ALL);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const phone = usePhone();
+  const now = data ? Date.parse(data.generated_at) || Date.now() : Date.now();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query.trim()), 300);
@@ -84,9 +223,9 @@ export function HistoryView() {
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ days });
-    if (project) params.set("project", project);
-    if (repo) params.set("repo", repo);
-    if (outcome) params.set("outcome", outcome);
+    if (project !== ALL) params.set("project", project);
+    if (repo !== ALL) params.set("repo", repo);
+    if (outcome !== ALL) params.set("outcome", outcome);
     if (search) params.set("q", search);
     try {
       setData(await apiFetch<HistoryResponse>(`/admin/history?${params.toString()}`));
@@ -101,78 +240,85 @@ export function HistoryView() {
   }, [load]);
 
   const facets = data?.facets || { projects: [], repos: [], outcomes: [] };
+  const items = data?.items || [];
   return (
-    <section aria-label="History">
-      <div className="history-filters">
-        <label>
-          <span>Finished in</span>
-          <select aria-label="Finished in" value={days} onChange={(e) => setDays(e.target.value)}>
-            <option value="7">the last 7 days</option>
-            <option value="14">the last 14 days</option>
-            <option value="30">the last 30 days</option>
-            <option value="90">the last 90 days</option>
-          </select>
-        </label>
-        <label>
-          <span>Project</span>
-          <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">All</option>
-            {facets.projects.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Repository</span>
-          <select aria-label="Repository" value={repo} onChange={(e) => setRepo(e.target.value)}>
-            <option value="">All</option>
-            {facets.repos.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Outcome</span>
-          <select aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-            <option value="">All</option>
-            {Object.keys(OUTCOME_LABELS).map((o) => (
-              <option key={o} value={o}>
-                {OUTCOME_LABELS[o]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="history-search">
-          <span>Search</span>
-          <input
-            aria-label="Search history"
-            type="search"
-            placeholder="Ticket key, title, program or repository"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-      </div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
+    <VStack as="section" gap={4} aria-label="History">
+      <HStack gap={3} wrap="wrap" align="end">
+        <Selector label="Finished in" options={PERIODS} value={days} onChange={setDays} width={170} />
+        <Selector label="Project" options={choices(facets.projects || [])} value={project} onChange={setProject} width={170} />
+        <Selector label="Repository" options={choices(facets.repos || [])} value={repo} onChange={setRepo} width={170} />
+        <Selector
+          label="Outcome"
+          options={[{ value: ALL, label: "All" }, ...OUTCOME_FILTERS.map((o) => ({ value: o, label: OUTCOME_WORDS[o] }))]}
+          value={outcome}
+          onChange={setOutcome}
+          width={170}
+        />
+        <TextInput
+          label="Search"
+          aria-label="Search history"
+          type="search"
+          placeholder="Ticket, title, program or repository"
+          value={query}
+          onChange={(value) => setQuery(value)}
+          hasClear
+          width={phone ? "100%" : 300}
+        />
+      </HStack>
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
       {data && (
-        <p className="muted">
+        <Text type="supporting">
           {data.total} finished {data.total === 1 ? "run" : "runs"}
-          {data.total > data.items.length ? `, showing the newest ${data.items.length}` : ""}.
-        </p>
+          {data.total > items.length ? `, showing the newest ${items.length}` : ""}.
+        </Text>
       )}
       {!data && !error && <SkeletonRows label="Loading history" rows={5} />}
-      {data && !data.items.length && (
-        <EmptyPanel compact title="No finished runs" description="Nothing finished in this period, or nothing matches these filters." />
+      {data && !items.length && (
+        <EmptyPanel
+          title="No finished runs"
+          description="Nothing finished in this period, or nothing matches these filters. Try a longer period or clear the search."
+        />
       )}
-      <ul className="history-list" aria-label="Finished runs">
-        {(data?.items || []).map((item) => (
-          <HistoryRow key={item.workflow_id} item={item} />
+      {items.length > 0 &&
+        (phone ? (
+          <VStack gap={3} role="list" aria-label="Finished runs">
+            {items.map((item) => (
+              <RunCard key={item.workflow_id} item={item} now={now} />
+            ))}
+          </VStack>
+        ) : (
+          <Table aria-label="Finished runs" density="compact" verticalAlign="middle">
+            <colgroup>
+              <col {...stylex.props(columns.ticket)} />
+              <col />
+              <col {...stylex.props(columns.outcome)} />
+              <col {...stylex.props(columns.finished)} />
+              <col {...stylex.props(columns.took)} />
+              <col {...stylex.props(columns.attempts)} />
+              <col {...stylex.props(columns.cost)} />
+              <col {...stylex.props(columns.details)} />
+            </colgroup>
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell>Ticket</TableHeaderCell>
+                <TableHeaderCell>Title</TableHeaderCell>
+                <TableHeaderCell>Outcome</TableHeaderCell>
+                <TableHeaderCell>Finished</TableHeaderCell>
+                <TableHeaderCell>Took</TableHeaderCell>
+                <TableHeaderCell>Attempts</TableHeaderCell>
+                <TableHeaderCell>Cost</TableHeaderCell>
+                <TableHeaderCell>
+                  <Text type="inherit">Details</Text>
+                </TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => (
+                <RunRow key={item.workflow_id} item={item} now={now} />
+              ))}
+            </TableBody>
+          </Table>
         ))}
-      </ul>
-    </section>
+    </VStack>
   );
 }

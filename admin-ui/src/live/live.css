@@ -16,21 +16,9 @@
 .live-page a { color: var(--ts-accent, #2451B8); }
 .live-page a:hover { color: var(--ts-accent-ink, #1A3D8F); }
 
-/* Tabs */
-.live-page .live-tabs { gap: 4px; border-bottom: 1px solid var(--ts-border, #E4E3DE); margin-bottom: 20px; flex-wrap: wrap; }
-.live-page .live-tab {
-  min-height: 44px; padding: 0 14px; font-weight: 500; color: var(--ts-muted, #5C5C57);
-  border-bottom: 2px solid transparent; margin-bottom: -1px;
-}
-.live-page .live-tab-active { color: var(--ts-ink, #1A1A1A); font-weight: 600; border-bottom-color: var(--ts-ink, #1A1A1A); }
-.live-page .live-tab:focus-visible { outline: 2px solid var(--ts-accent, #2451B8); outline-offset: 2px; }
-
-/* Files, History and Metrics inherit the surfaces and borders. */
-.live-page .history-row,
-.live-page .file-feed,
+/* The ticket story (Now and Metrics) inherits the surfaces and borders. */
 .live-page .story-current,
 .live-page .story-finding { border-color: var(--ts-border, #E4E3DE); background: var(--ts-surface, #FFFFFF); }
-.live-page .history-row { border-radius: 12px; }
 
 /* Now */
 .now-view { display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 1.5; }
@@ -186,5 +174,4 @@
 .now-view-phone .now-tile-value { font-size: 22px; }
 @media (max-width: 640px) {
   .now-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .live-page .live-tabs { flex-wrap: nowrap; overflow-x: auto; }
 }

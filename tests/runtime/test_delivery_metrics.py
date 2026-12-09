@@ -145,6 +145,13 @@ class DeliveryMetricsTests(unittest.TestCase):
         self.assertFalse(rows["PROJ-2"]["first_try"])
         self.assertEqual((summary["finished"], summary["merged"], summary["first_try"], summary["first_try_rate"]), (2, 2, 1, 0.5))
 
+    def test_each_ticket_carries_its_own_title(self):
+        key, tasks, jobs = first_try_ticket()
+        tasks[0] = {**tasks[0], "output": {"ticket_title": "Show a due date on each loan"}}
+        out = dm.delivery_metrics(memory_for([(key, tasks, jobs), revised_ticket()]), allowed=lambda pid: pid == "p1", now=NOW, guard=False)
+        titles = {r["jira_issue_key"]: r["title"] for r in out["tickets"]}
+        self.assertEqual(titles, {"PROJ-1": "Show a due date on each loan", "PROJ-2": ""})
+
     def test_revisions_split_by_trigger(self):
         rows, summary = self.rows(), self.metrics()["summary"]
         self.assertEqual(rows["PROJ-2"]["revisions"], 2)
