@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 from urllib.parse import quote
@@ -16,6 +17,8 @@ from ts_harness.gateway.cron_store import (
     validate_skill_hints_against_catalog,
 )
 from ts_harness.tools.approvals import get_approval_queue
+
+logger = logging.getLogger(__name__)
 
 
 def auth_config_payload(runtime: Any) -> dict[str, Any]:
@@ -669,6 +672,12 @@ def list_sessions_admin(runtime: Any, auth: AuthContext, *, channel: str | None 
         owned = [s for s in sessions if actor in (s.routing_key or "") or s.agent_id]
         if owned:
             sessions = sessions
+    recent = sorted(
+        sessions,
+        key=lambda s: str(getattr(s, "started_at", None) or ""),
+        reverse=True,
+    )[:100]
+    first_messages = _first_messages([s.session_id for s in recent])
     payload = [
         {
             "session_id": s.session_id,
@@ -678,14 +687,35 @@ def list_sessions_admin(runtime: Any, auth: AuthContext, *, channel: str | None 
             "routing_key": s.routing_key,
             "binding_key": str((s.metadata or {}).get("binding_key") or ""),
             "started_at": getattr(s, "started_at", None),
+            "first_message": first_messages.get(s.session_id, ""),
         }
-        for s in sorted(
-            sessions,
-            key=lambda s: str(getattr(s, "started_at", None) or ""),
-            reverse=True,
-        )[:100]
+        for s in recent
     ]
     return {"sessions": payload, "total": len(payload)}
+
+
+SESSION_TITLE_CHARS = 160
+
+
+def _first_messages(session_ids: list[str]) -> dict[str, str]:
+    """Each session's opening user message, shortened, so the console can name it.
+
+    A transcript store that fails leaves the titles empty instead of failing the list.
+    """
+    from ts_harness.agent.transcript import get_transcript_store
+
+    try:
+        found = get_transcript_store().first_user_messages(session_ids)
+    except Exception:  # noqa: BLE001 - titles are decoration; the list must still load
+        logger.warning("could not read first messages for the session list", exc_info=True)
+        return {}
+    out: dict[str, str] = {}
+    for sid, text in found.items():
+        line = " ".join(str(text).split())
+        if len(line) > SESSION_TITLE_CHARS:
+            line = line[: SESSION_TITLE_CHARS - 1].rstrip() + "\u2026"
+        out[sid] = line
+    return out
 
 
 def search_sessions_admin(

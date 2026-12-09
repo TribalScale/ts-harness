@@ -1,16 +1,12 @@
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
-  MessagePartPrimitive,
-  MessagePrimitive,
-  ThreadPrimitive,
   unstable_useComposerInput,
   useExternalStoreRuntime,
   type AppendMessage,
-  type MessageState,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   apiFetch,
   INTAKE_MAX_FILE_BYTES,
@@ -27,14 +23,15 @@ import type {
   SessionSummary,
 } from "../api/types";
 import { Button } from "../components/Button";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
+import { transcriptEntries, type TranscriptMessage } from "./chatModel";
+import { TranscriptView } from "./TranscriptView";
 import { isWorkingActivity } from "./working";
 
-interface DisplayMessage extends ChatMessage {
-  id: string;
-  failed?: boolean;
-}
+/** A transcript row (tool calls and results included) or a message sent from this page. */
+type DisplayMessage = TranscriptMessage;
 
 const SAMPLE_PROMPTS = [
   "Show blocked work",
@@ -145,25 +142,6 @@ function convertMessage(message: DisplayMessage): ThreadMessageLike {
       role === "assistant" ? { type: "complete", reason: "stop" } : undefined,
     metadata: message.failed ? { custom: { failed: true } } : undefined,
   };
-}
-
-/** Plain text only. Streaming polish stays off so a finished reply is in the DOM at once. */
-function PlainText() {
-  return <MessagePartPrimitive.Text smooth={false} />;
-}
-
-function ChatBubble({ message }: { message: MessageState }) {
-  const failed = Boolean(message.metadata.custom.failed);
-  const sender = message.role === "user" ? "user" : "assistant";
-  return (
-    <MessagePrimitive.Root
-      className={`bubble ${sender}${failed ? " failed" : ""}`}
-      aria-label={failed ? "Failed message" : undefined}
-    >
-      <MessagePrimitive.Parts components={{ Text: PlainText }} />
-      {failed ? <span className="bubble-status">Not sent</span> : null}
-    </MessagePrimitive.Root>
-  );
 }
 
 function ConsoleComposer({
@@ -425,9 +403,9 @@ export function ChatThread({
   extraBody,
   agentId: agentIdOverride,
   samplePrompts = SAMPLE_PROMPTS,
-  placeholder = "Message the orchestrator…",
+  placeholder = "Ask about your work…",
   emptyTitle = "Start a conversation",
-  emptyDetail = "Message the orchestrator to inspect work, approvals, and delivery status.",
+  emptyDetail = "Ask about tickets, approvals and delivery, or ask it to start a program for you.",
   onSelectSession,
   onSessionsChanged,
   onDetailHeld,
@@ -499,14 +477,12 @@ export function ChatThread({
       if (activeSession.current !== id) return;
       setProgramId(String(data.program_id || ""));
       if (!Array.isArray(data.messages)) return;
-      const displayable = data.messages
-        .filter((message) => messageDisplayText(message).trim())
-        .map((message, index) => ({
-          ...message,
-          id: `transcript-${index}-${message.role || "note"}`,
-        }));
-      if (!displayable.length && preserveLocal) return;
-      setMessages(displayable);
+      const rows: DisplayMessage[] = data.messages.map((message, index) => ({
+        ...message,
+        id: `transcript-${index}-${message.role || "note"}`,
+      }));
+      if (!transcriptEntries(rows).length && preserveLocal) return;
+      setMessages(rows);
     } catch (e: any) {
       if (activeSession.current !== id) return;
       onError(String(e.message || e));
@@ -729,8 +705,13 @@ export function ChatThread({
     }
   }
 
+  const runtimeMessages = useMemo(
+    () => messages.filter((message) => messageDisplayText(message).trim()),
+    [messages],
+  );
+  const entries = useMemo(() => transcriptEntries(messages), [messages]);
   const runtime = useExternalStoreRuntime({
-    messages,
+    messages: runtimeMessages,
     convertMessage,
     onNew,
     isSendDisabled: busy,
@@ -741,42 +722,20 @@ export function ChatThread({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div
-        className={`chat-detail${sessionId || messages.length > 0 ? "" : " is-empty"}`}
+        className={`chat-detail${sessionId || entries.length > 0 ? "" : " is-empty"}`}
       >
-        {error && (
-          <div className="error" role="alert">
-            {error}
-          </div>
-        )}
+        {error && <ErrorBanner message={error} />}
         <div className="chat-stage">
-          {!sessionId && messages.length === 0 && (
+          {!sessionId && entries.length === 0 && (
             <div className="chat-empty">
               <PageState kind="empty" title={emptyTitle} detail={emptyDetail} />
             </div>
           )}
-          {transcriptLoading && messages.length === 0 && <LoadingState label="Loading conversation" />}
-          <ThreadPrimitive.Root>
-            <ThreadPrimitive.Viewport
-              className="chat-thread"
-              aria-live="polite"
-              aria-relevant="additions text"
-              autoScroll
-            >
-              <ThreadPrimitive.Messages>
-                {({ message }) => <ChatBubble message={message} />}
-              </ThreadPrimitive.Messages>
-              {(busy || isWorkingActivity(activity)) && (
-                <div className="chat-working" role="status">
-                  <span className="chat-working-dots" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  Working
-                </div>
-              )}
-            </ThreadPrimitive.Viewport>
-          </ThreadPrimitive.Root>
+          {transcriptLoading && entries.length === 0 && <LoadingState label="Loading conversation" />}
+          <TranscriptView
+            entries={entries}
+            working={busy || isWorkingActivity(activity)}
+          />
         </div>
         <ConsoleComposer
           agentId={agentId}

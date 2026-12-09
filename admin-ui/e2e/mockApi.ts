@@ -6,6 +6,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import * as fx from "./fixtures";
+import { chatMemoryResponse } from "./chatMemoryFixtures";
 
 const API_PREFIXES = ["/admin", "/healthz", "/session", "/intake", "/cron", "/workflow"];
 
@@ -78,6 +79,8 @@ export async function mockApi(page: Page): Promise<MockApi> {
         return json(route, { draft });
       }
       if (path === "/healthz") return json(route, { status: "ok", components: {} });
+      const chatMemory = chatMemoryResponse(path, method);
+      if (chatMemory !== undefined) return json(route, chatMemory);
       // Anything else the pages touch on the way: an empty but valid answer.
       return json(route, method === "GET" ? {} : { status: "ok" });
     },
