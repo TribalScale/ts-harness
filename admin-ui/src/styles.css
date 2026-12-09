@@ -42,7 +42,7 @@
   --ts-warn-bar: #C2700E;
   --ts-danger: #A8281B;
   --ts-danger-soft: #FCEBE9;
-  --ts-font: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ts-font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * {
@@ -58,6 +58,18 @@ body,
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
+}
+
+/*
+ * Since Astryx 0.7.17 the Theme wrapper gives text that sets no size of its own the theme's body
+ * size (14px) and leading. The console was laid out on the browser's 16px and the reset's 1.5
+ * (plain-CSS tabs, buttons and text, and unsized text in Astryx cards), so keep those, as the
+ * Astryx docs suggest: a font size on our own container inside the Theme. Astryx components that
+ * size their own text are unaffected.
+ */
+#root [data-astryx-theme="harness"] {
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 button,

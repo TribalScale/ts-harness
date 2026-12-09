@@ -11,6 +11,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
@@ -31,7 +32,19 @@ import { usePhone } from "./usePhone";
 import { ImprovementsPanel } from "./ImprovementsPanel";
 import { TicketStory } from "./TicketStory";
 import { formatDuration } from "../format/duration";
-import { FIX_BADGE, FIX_WORDS, money, outcomeWords, percent, statusWords, weeklyTrend, type Trend } from "./liveTabsFormat";
+import {
+  FIX_BADGE,
+  FIX_WORDS,
+  interventionWord,
+  money,
+  outcomeWords,
+  percent,
+  statusWords,
+  steppedInWords,
+  weekLabel,
+  weeklyTrend,
+  type Trend,
+} from "./liveTabsFormat";
 
 export const TRIGGER_LABELS: Record<string, string> = {
   code_review: "code review",
@@ -44,21 +57,6 @@ export const TRIGGER_LABELS: Record<string, string> = {
   other: "other",
 };
 
-/** How a person stepped in on a ticket (see ts_harness.improvement.guard). */
-export const INTERVENTION_LABELS: Record<string, string> = {
-  decision_retry: "retry",
-  decision_revise: "revise",
-  decision_accept: "accept",
-  decision_stop: "stop",
-  jira_reply: "Jira reply",
-  revise_grant: "/revise",
-  pr_changes_requested: "PR changes requested",
-  pr_closed: "PR closed",
-  human_change_requests: "change requests",
-  accepted_by_person: "accepted as is",
-  stopped_by_person: "stopped",
-};
-
 const GUARD_LABELS: [keyof MetricsGuardSummary["signals"], string][] = [
   ["reverts", "reverts"],
   ["jira_bugs", "Jira bugs"],
@@ -68,12 +66,11 @@ const GUARD_LABELS: [keyof MetricsGuardSummary["signals"], string][] = [
 
 /** Column widths for the tickets table (the ticket and its title take the rest). */
 const columns = stylex.create({
-  outcome: { width: "7rem" },
+  outcome: { width: "7.5rem" },
   rework: { width: "9rem" },
-  cost: { width: "5.5rem" },
-  time: { width: "7.5rem" },
-  stepped: { width: "9rem" },
-  story: { width: "7rem" },
+  cost: { width: "6rem" },
+  stepped: { width: "12rem" },
+  details: { width: "8.5rem" },
 });
 
 const ALL = "all";
@@ -164,11 +161,32 @@ function Tile({ label, value, detail }: { label: string; value: string; detail?:
   );
 }
 
-function stepIns(ticket: MetricsTicket): string {
-  if (ticket.interventions && ticket.interventions.length > 0) {
-    return ticket.interventions.map((kind) => INTERVENTION_LABELS[kind] || kind).join(", ");
+/** Interventions counted by kind, in words, kinds with the same words added up: "Stopped it (2)". */
+function interventionCounts(byKind: Record<string, number>): string {
+  const counts = new Map<string, number>();
+  for (const [kind, n] of Object.entries(byKind)) {
+    const word = interventionWord(kind);
+    counts.set(word, (counts.get(word) || 0) + n);
   }
-  return ticket.outcome === "merged" ? "No" : "–";
+  return [...counts].map(([word, n]) => `${word} (${n})`).join(", ");
+}
+
+/** What the tickets table keeps behind a row's Details: times, rework by kind and the story. */
+function TicketDetails({ ticket, triggers }: { ticket: MetricsTicket; triggers: string }) {
+  return (
+    <VStack gap={3} aria-label={`Details for ${ticket.jira_issue_key || ticket.label}`}>
+      <MetadataList>
+        <MetadataListItem label="Time to merge">{duration(ticket.time_to_merge_seconds)}</MetadataListItem>
+        <MetadataListItem label="Waiting for you">{formatDuration(ticket.you_seconds)}</MetadataListItem>
+        <MetadataListItem label="Rework">
+          {`${ticket.revisions} ${ticket.revisions === 1 ? "round" : "rounds"}${triggers ? ` (${triggers})` : ""}`}
+        </MetadataListItem>
+        <MetadataListItem label="Person stepped in">{steppedInWords(ticket.interventions, ticket.outcome)}</MetadataListItem>
+        {ticket.repo ? <MetadataListItem label="Repository">{ticket.repo}</MetadataListItem> : null}
+      </MetadataList>
+      {ticket.program_id && <TicketStory programId={ticket.program_id} workflowId={ticket.workflow_id} />}
+    </VStack>
+  );
 }
 
 function TicketRow({ ticket, phone }: { ticket: MetricsTicket; phone: boolean }) {
@@ -177,16 +195,18 @@ function TicketRow({ ticket, phone }: { ticket: MetricsTicket; phone: boolean })
   const triggers = Object.entries(ticket.revisions_by_trigger)
     .map(([kind, n]) => `${n} ${TRIGGER_LABELS[kind] || kind}`)
     .join(", ");
-  const story = ticket.program_id ? (
+  const toggle = (
     <Button
       size="sm"
       variant="secondary"
-      label={open ? "Hide story" : "Story"}
+      label={open ? "Hide details" : "Details"}
+      aria-label={`${open ? "Hide details" : "Details"} for ${title}`}
       aria-expanded={open}
       onClick={() => setOpen(!open)}
     />
-  ) : null;
+  );
   const outcome = ticket.outcome === "running" ? "Running" : outcomeWords(ticket.outcome);
+  const stepped = steppedInWords(ticket.interventions, ticket.outcome);
   if (phone) {
     return (
       <Card padding={4} role="listitem" aria-label={title}>
@@ -198,16 +218,13 @@ function TicketRow({ ticket, phone }: { ticket: MetricsTicket; phone: boolean })
           {ticket.title && <Text>{ticket.title}</Text>}
           <Text type="supporting">
             {[
-              `${ticket.revisions} rework ${ticket.revisions === 1 ? "round" : "rounds"}`,
               money(ticket.cost_usd),
-              ticket.time_to_merge_seconds !== null ? `${duration(ticket.time_to_merge_seconds)} to merge` : "",
-              `person stepped in: ${stepIns(ticket)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+              `${ticket.revisions} rework ${ticket.revisions === 1 ? "round" : "rounds"}`,
+              `Person stepped in: ${stepped}`,
+            ].join(" · ")}
           </Text>
-          {story}
-          {open && <TicketStory programId={ticket.program_id} workflowId={ticket.workflow_id} />}
+          <HStack>{toggle}</HStack>
+          {open && <TicketDetails ticket={ticket} triggers={triggers} />}
         </VStack>
       </Card>
     );
@@ -230,15 +247,13 @@ function TicketRow({ ticket, phone }: { ticket: MetricsTicket; phone: boolean })
           </VStack>
         </TableCell>
         <TableCell>{money(ticket.cost_usd)}</TableCell>
-        <TableCell>{duration(ticket.time_to_merge_seconds)}</TableCell>
-        <TableCell>{formatDuration(ticket.you_seconds)}</TableCell>
-        <TableCell>{stepIns(ticket)}</TableCell>
-        <TableCell>{story}</TableCell>
+        <TableCell>{stepped}</TableCell>
+        <TableCell>{toggle}</TableCell>
       </TableRow>
       {open && (
         <TableRow>
-          <TableCell colSpan={8}>
-            <TicketStory programId={ticket.program_id} workflowId={ticket.workflow_id} />
+          <TableCell colSpan={6}>
+            <TicketDetails ticket={ticket} triggers={triggers} />
           </TableCell>
         </TableRow>
       )}
@@ -390,11 +405,7 @@ function InternalTiles({ data }: { data: MetricsResponse }) {
           label="Merged without a person"
           value={percent(s.autonomy.rate)}
           detail={`${s.autonomy.autonomous} of ${s.finished} finished · ${s.autonomy.intervened} needed a person${
-            Object.keys(s.autonomy.by_kind).length
-              ? ` (${Object.entries(s.autonomy.by_kind)
-                  .map(([kind, n]) => `${n} ${INTERVENTION_LABELS[kind] || kind}`)
-                  .join(", ")})`
-              : ""
+            Object.keys(s.autonomy.by_kind).length ? `: ${interventionCounts(s.autonomy.by_kind)}` : ""
           }`}
         />
       )}
@@ -534,7 +545,7 @@ export function MetricsView() {
             <Table density="compact">
               <TableHeader>
                 <TableRow>
-                  <TableHeaderCell>Week of</TableHeaderCell>
+                  <TableHeaderCell>Week</TableHeaderCell>
                   <TableHeaderCell>Tickets</TableHeaderCell>
                   <TableHeaderCell>Passed first time</TableHeaderCell>
                   <TableHeaderCell>Rework per ticket</TableHeaderCell>
@@ -544,7 +555,7 @@ export function MetricsView() {
               <TableBody>
                 {weeks.map((w) => (
                   <TableRow key={w.week}>
-                    <TableCell>{w.week}</TableCell>
+                    <TableCell>{weekLabel(w.week)}</TableCell>
                     <TableCell>{w.tickets}</TableCell>
                     <TableCell>{percent(w.first_try_rate)}</TableCell>
                     <TableCell>{w.revisions_mean}</TableCell>
@@ -580,10 +591,8 @@ export function MetricsView() {
                   <col {...stylex.props(columns.outcome)} />
                   <col {...stylex.props(columns.rework)} />
                   <col {...stylex.props(columns.cost)} />
-                  <col {...stylex.props(columns.time)} />
-                  <col {...stylex.props(columns.time)} />
                   <col {...stylex.props(columns.stepped)} />
-                  <col {...stylex.props(columns.story)} />
+                  <col {...stylex.props(columns.details)} />
                 </colgroup>
                 <TableHeader>
                   <TableRow>
@@ -591,11 +600,9 @@ export function MetricsView() {
                     <TableHeaderCell>Outcome</TableHeaderCell>
                     <TableHeaderCell>Rework</TableHeaderCell>
                     <TableHeaderCell>Cost</TableHeaderCell>
-                    <TableHeaderCell>Time to merge</TableHeaderCell>
-                    <TableHeaderCell>Waiting for you</TableHeaderCell>
-                    <TableHeaderCell>Person stepped in</TableHeaderCell>
+                    <TableHeaderCell>Stepped in</TableHeaderCell>
                     <TableHeaderCell>
-                      <Text type="inherit">Story</Text>
+                      <Text type="inherit">Details</Text>
                     </TableHeaderCell>
                   </TableRow>
                 </TableHeader>

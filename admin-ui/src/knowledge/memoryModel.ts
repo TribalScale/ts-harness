@@ -44,6 +44,7 @@ const SOURCE_WORDS: Record<string, string> = {
   manual: "Written by a person",
   drafted: "Drafted from recent tickets",
   review: "Added from a review",
+  agent: "Suggested by the harness",
 };
 
 /** The note's `source` field in words. */
@@ -51,6 +52,38 @@ export function sourceWords(source: string | null | undefined): string {
   const key = String(source || "").trim();
   if (!key) return "Not recorded";
   return SOURCE_WORDS[key] || humanize(key);
+}
+
+/** Actor ids the harness itself writes (agents, the improver, the workflow runner, reviews). */
+const INTERNAL_ACTORS = new Set(["agent", "harness", "system", "review", "reviewer", "workflow-runner", "harness-improver"]);
+const INTERNAL_ACTOR_PATTERN = /(^|[-_:])(agent|improver|runner|bot|harness|reviewer|worker)([-_:]|$)|\[bot\]$/i;
+
+/**
+ * Who suggested, approved or changed a note, in words: a person's name or email as written,
+ * "the harness" for an internal agent id (`harness-improver`, `coding-agent`, ...), "an admin"
+ * for the console's anonymous `admin` default, "" when nothing is recorded.
+ */
+export function actorWords(actor: string | null | undefined): string {
+  const value = String(actor || "").trim();
+  if (!value) return "";
+  if (value.includes("@") || /\s/.test(value)) return value;
+  const key = value.toLowerCase();
+  if (key === "admin") return "an admin";
+  if (INTERNAL_ACTORS.has(key) || INTERNAL_ACTOR_PATTERN.test(key)) return "the harness";
+  return value;
+}
+
+/** Same as actorWords, capitalised for the start of a line ("The harness", "An admin"). */
+export function actorLabel(actor: string | null | undefined): string {
+  const words = actorWords(actor);
+  return words === "the harness" || words === "an admin" ? words.charAt(0).toUpperCase() + words.slice(1) : words;
+}
+
+/** How many runs used the note, after "Used in": "1 run", "3 runs", or "No runs yet". */
+export function useCountWords(count: number | null | undefined): string {
+  const runs = Number(count) || 0;
+  if (runs <= 0) return "No runs yet";
+  return `${runs} ${runs === 1 ? "run" : "runs"}`;
 }
 
 /** What each kind of weekly-review pattern is about (the `digest:<kind>:<detail>` refs). */

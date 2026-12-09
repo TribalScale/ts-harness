@@ -2,7 +2,7 @@
    console's design tokens, with the approved values as fallbacks so the page stands on its own. */
 
 .live-page {
-  font-family: var(--ts-font, "Inter Variable", Inter, system-ui, sans-serif);
+  font-family: var(--ts-font, "Inter Variable", system-ui, sans-serif);
   color: var(--ts-ink, #1A1A1A);
   /* Room between the page and the sidebar (the console's main area has no padding of its own). */
   box-sizing: border-box;

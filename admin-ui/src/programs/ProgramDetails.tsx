@@ -62,7 +62,7 @@ export function ProgramDetails({
   const pin = `${programType || "program"}${version ? `@${version}` : ""}`;
   const [open, setOpen] = useState(false);
   return (
-    <Collapsible trigger={<Text weight="medium">Details</Text>} isOpen={open} onOpenChange={setOpen}>
+    <Collapsible trigger={<Text weight="medium">Details</Text>} chevronPosition="start" isOpen={open} onOpenChange={setOpen}>
       {open && (
       <Stack gap={3} paddingBlock={2}>
         <MetadataList columns="single">
