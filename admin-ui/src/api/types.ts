@@ -348,6 +348,10 @@ export interface SessionSummary {
   source?: string;
   binding_key?: string;
   started_at?: string;
+  /** The conversation's opening user message, shortened (the list names it by this). */
+  first_message?: string;
+  /** A title, if the API ever stores one; preferred over the first message. */
+  title?: string;
 }
 
 export interface TranscriptHit {
@@ -803,6 +807,8 @@ export interface RunOutcome {
 export interface HistoryItem extends LiveItem, RunOutcome {
   project: string;
   repo: string;
+  /** The model cost of the run's coding jobs; null when no job recorded usage. */
+  cost_usd?: number | null;
 }
 
 export interface HistoryResponse {
@@ -818,6 +824,8 @@ export interface MetricsTicket {
   program_id: string;
   program_label: string;
   jira_issue_key: string;
+  /** The ticket's own title, empty when unknown. */
+  title?: string;
   label: string;
   pr_url: string;
   project: string;
@@ -1261,6 +1269,9 @@ export interface FileEvent {
   masked: boolean;
   work_order_id?: string | null;
   program_id?: string | null;
+  workflow_id?: string | null;
+  /** The ticket's own title (the global feed only), empty when unknown. */
+  ticket_title?: string;
   job_status?: string | null;
   excerpt?: string;
 }

@@ -837,7 +837,39 @@ def history(
         if (not project or r["project"] == project)
         and (not repo or r["repo"] == repo.lower())
         and (not outcome_filter or r["outcome"] == outcome_filter)
-        and (not needle or needle in " ".join([r["jira_issue_key"], r["label"], r["program_label"], r["repo"]]).lower())
+        and (not needle or needle in " ".join([r["jira_issue_key"], r.get("title") or "", r["label"], r["program_label"], r["repo"]]).lower())
     ]
     filtered.sort(key=lambda r: r["finished_at"], reverse=True)
-    return {"generated_at": _iso(now), "days": int(days or 14), "items": filtered[:limit], "total": len(filtered), "facets": facets}
+    shown = filtered[:limit]
+    for row in shown:
+        row["cost_usd"] = run_cost(memory, row["workflow_id"])
+    return {"generated_at": _iso(now), "days": int(days or 14), "items": shown, "total": len(filtered), "facets": facets}
+
+
+def with_ticket_titles(memory: Any, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds each file event's ``ticket_title`` (as on the Now tab), reading each workflow once, so
+    the Files tab can group changes under the ticket's key and title. Empty when unknown."""
+    titles: dict[str, str] = {}
+    for event in events:
+        workflow_id = str(event.get("workflow_id") or "")
+        if workflow_id and workflow_id not in titles:
+            try:
+                tasks = [t for t in _workflow(memory, workflow_id).get("tasks") or [] if isinstance(t, dict)]
+                titles[workflow_id] = ticket_title(tasks)
+            except Exception:  # noqa: BLE001 - the feed still shows the change
+                titles[workflow_id] = ""
+        event["ticket_title"] = titles.get(workflow_id, "")
+    return events
+
+
+def run_cost(memory: Any, workflow_id: str) -> float | None:
+    """The model cost of a run's coding jobs (the same number Metrics reports per ticket), or None
+    when no job recorded usage or the jobs could not be read."""
+    from ts_harness.workflows import ticket_story as ts
+
+    try:
+        jobs = list(memory.list_coding_jobs(workflow_id=workflow_id, limit=100) or [])
+    except Exception:  # noqa: BLE001 - History still shows the run
+        return None
+    costs = [c for c in (ts._cost(job) for job in jobs if isinstance(job, dict)) if c is not None]
+    return round(sum(costs), 2) if costs else None

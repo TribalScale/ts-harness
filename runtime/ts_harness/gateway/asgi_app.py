@@ -1631,8 +1631,10 @@ async def admin_live_files(request: Request) -> Response:
     except Exception as exc:  # noqa: BLE001
         log_event("admin_live_files_error", error=str(exc))
         return _json({"error": "could not read the file feed"}, 500)
-    events = [event for event in found.get("events") or [] if allowed(event.get("program_id"))]
-    return _json({"events": events[:100], "next_after": found.get("next_after", after)})
+    events = [event for event in found.get("events") or [] if allowed(event.get("program_id"))][:100]
+    from ts_harness.workflows import live_view
+
+    return _json({"events": live_view.with_ticket_titles(memory, events), "next_after": found.get("next_after", after)})
 
 
 async def admin_coding_job_files(request: Request) -> Response:

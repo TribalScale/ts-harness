@@ -20,8 +20,8 @@ function installMobileMediaQuery() {
 }
 
 const THREADS = [
-  { session_id: "session-alpha", agent_id: "alpha-agent" },
-  { session_id: "session-beta", agent_id: "beta-agent" },
+  { session_id: "session-alpha", agent_id: "alpha-agent", first_message: "Alpha question" },
+  { session_id: "session-beta", agent_id: "beta-agent", first_message: "Beta question" },
 ];
 
 function StatefulChat({
@@ -241,9 +241,9 @@ it("keeps optimistic messages when the reloaded transcript is empty", async () =
   expect(await screen.findByText("Two tasks are blocked.")).toBeInTheDocument();
   await waitFor(() => expect(transcriptReloaded).toBe(true));
   await waitFor(() =>
-    expect(container.querySelectorAll(".bubble")).toHaveLength(2),
+    expect(container.querySelectorAll(".chat-msg")).toHaveLength(2),
   );
-  expect(container.querySelector(".bubble.user")).toHaveTextContent(
+  expect(container.querySelector(".chat-msg-user")).toHaveTextContent(
     "Check the release gate",
   );
 });
@@ -271,17 +271,16 @@ it("replaces the failed bubble instead of duplicating it when resending", async 
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
 
   expect(await screen.findByDisplayValue("retry me")).toBeInTheDocument();
-  expect(container.querySelectorAll(".bubble.failed")).toHaveLength(1);
+  expect(container.querySelectorAll(".chat-msg-failed")).toHaveLength(1);
 
   failSend = false;
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
 
   expect(await screen.findByText("Recovered.")).toBeInTheDocument();
   await waitFor(() =>
-    expect(container.querySelectorAll(".bubble.failed")).toHaveLength(0),
+    expect(container.querySelectorAll(".chat-msg-failed")).toHaveLength(0),
   );
-  expect(container.querySelectorAll(".bubble.user")).toHaveLength(1);
-  expect(screen.queryByLabelText("Failed message")).not.toBeInTheDocument();
+  expect(container.querySelectorAll(".chat-msg-user")).toHaveLength(1);
 });
 
 it("hides tool payloads and system events from the thread", async () => {
@@ -310,8 +309,8 @@ it("hides tool payloads and system events from the thread", async () => {
   ).toBeInTheDocument();
   expect(screen.queryByText(/resolved_config/)).not.toBeInTheDocument();
   expect(screen.queryByText("session metadata")).not.toBeInTheDocument();
-  expect(container.querySelectorAll(".chat-event")).toHaveLength(0);
-  expect(container.querySelectorAll(".bubble.assistant")).toHaveLength(1);
+  expect(container.querySelectorAll(".chat-activity")).toHaveLength(0);
+  expect(container.querySelectorAll(".chat-msg-assistant")).toHaveLength(1);
 });
 
 it("rejects a whitespace-only send", async () => {
@@ -365,11 +364,11 @@ it("clears the previous thread when switching to a session with an empty transcr
   expect(await screen.findByText("Older answer")).toBeInTheDocument();
 
   await userEvent.click(
-    await screen.findByRole("button", { name: /beta-agent/ }),
+    await screen.findByRole("button", { name: /Beta question/ }),
   );
 
   await waitFor(() =>
-    expect(container.querySelectorAll(".bubble")).toHaveLength(0),
+    expect(container.querySelectorAll(".chat-msg")).toHaveLength(0),
   );
   expect(screen.queryByText("Older answer")).not.toBeInTheDocument();
   expect(screen.queryByText("Older question")).not.toBeInTheDocument();
@@ -395,7 +394,7 @@ it("ignores a stale transcript response that resolves after the session changed"
   renderPage(<StatefulChat initialSessionId="session-alpha" />);
 
   await userEvent.click(
-    await screen.findByRole("button", { name: /beta-agent/ }),
+    await screen.findByRole("button", { name: /Beta question/ }),
   );
   expect(await screen.findByText("Beta answer")).toBeInTheDocument();
 
@@ -412,16 +411,17 @@ it("ignores a stale transcript response that resolves after the session changed"
   expect(screen.getByText("Beta answer")).toBeInTheDocument();
 });
 
-it("keeps a typed draft when opening and closing the thread list", async () => {
+it("keeps a typed draft when going back to the list and returning", async () => {
   installMobileMediaQuery();
   mockFetch(() => jsonResponse({ sessions: [] }));
   renderPage(<ChatPage onSelectSession={() => undefined} />);
 
+  await userEvent.click(await screen.findByRole("button", { name: "New chat" }));
   await userEvent.type(
     screen.getByLabelText("Message"),
     "half written thought",
   );
-  await userEvent.click(screen.getByRole("button", { name: "History" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(document.querySelector(".split-detail")?.hasAttribute("hidden")).toBe(
     true,
   );
@@ -429,46 +429,156 @@ it("keeps a typed draft when opening and closing the thread list", async () => {
     false,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "New chat" }));
   expect(document.querySelector(".split-detail")?.hasAttribute("hidden")).toBe(
     false,
   );
   expect(screen.getByLabelText("Message")).toHaveValue("half written thought");
 });
 
-it("keeps a sample prompt when opening and closing the thread list", async () => {
+it("keeps a sample prompt when going back to the list and returning", async () => {
   installMobileMediaQuery();
   mockFetch(() => jsonResponse({ sessions: [] }));
   renderPage(<ChatPage onSelectSession={() => undefined} />);
 
+  await userEvent.click(await screen.findByRole("button", { name: "New chat" }));
   await userEvent.click(
     screen.getByRole("button", { name: "Show blocked work" }),
   );
   expect(screen.getByLabelText("Message")).toHaveValue("Show blocked work");
 
-  await userEvent.click(screen.getByRole("button", { name: "History" }));
   await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "New chat" }));
   expect(screen.getByLabelText("Message")).toHaveValue("Show blocked work");
 });
 
-it("opens the conversation on a narrow screen", () => {
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
+it("shows the list first on a narrow screen, then the conversation with Back", async () => {
+  installMobileMediaQuery();
+  mockFetch((url) => {
+    if (url.includes("/messages"))
+      return jsonResponse({ messages: [{ role: "assistant", content: "Beta answer" }] });
+    return jsonResponse({ sessions: THREADS });
   });
+  renderPage(<StatefulChat />);
+  expect(document.querySelector(".split-detail")?.hasAttribute("hidden")).toBe(true);
+  expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+
+  await userEvent.click(await screen.findByRole("button", { name: /Beta question/ }));
+  expect(await screen.findByText("Beta answer")).toBeInTheDocument();
+  expect(document.querySelector(".split-list")?.hasAttribute("hidden")).toBe(true);
+  expect(screen.getByRole("heading", { name: "Beta question" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(document.querySelector(".split-list")?.hasAttribute("hidden")).toBe(false);
+  expect(document.querySelector(".split-detail")?.hasAttribute("hidden")).toBe(true);
+});
+
+it("opens straight into a conversation on a narrow screen when one is in the link", async () => {
+  installMobileMediaQuery();
+  mockFetch((url) =>
+    url.includes("/messages")
+      ? jsonResponse({ messages: [{ role: "assistant", content: "Alpha answer" }] })
+      : jsonResponse({ sessions: THREADS }),
+  );
+  renderPage(<ChatPage sessionId="session-alpha" onSelectSession={() => undefined} />);
+  expect(await screen.findByText("Alpha answer")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+});
+
+it("names past conversations by their first message and a relative time", async () => {
+  const now = Date.now();
+  mockFetch(() =>
+    jsonResponse({
+      sessions: [
+        {
+          session_id: "60731746-aaaa-bbbb-cccc-000000000000",
+          agent_id: "orchestrator",
+          first_message: "What is blocked on PROJ-12?",
+          started_at: new Date(now - 2 * 86_400_000 - 60_000).toISOString(),
+        },
+        { session_id: "4604e4e0-aaaa", agent_id: "orchestrator", started_at: "" },
+      ],
+    }),
+  );
+  renderPage(<ChatPage onSelectSession={() => undefined} />);
+  const list = await screen.findByRole("list", { name: "Recent conversations" });
+  expect(list).toHaveTextContent("What is blocked on PROJ-12?");
+  expect(list).toHaveTextContent("2 days ago");
+  expect(list).toHaveTextContent("New conversation");
+  expect(list).not.toHaveTextContent("60731746");
+  expect(list).not.toHaveTextContent("orchestrator");
+});
+
+it("filters the list as you type in the search field", async () => {
+  mockFetch((url) =>
+    url.startsWith("/admin/sessions/search")
+      ? jsonResponse({ hits: [] })
+      : jsonResponse({ sessions: THREADS }),
+  );
+  renderPage(<ChatPage onSelectSession={() => undefined} />);
+  await screen.findByRole("button", { name: /Alpha question/ });
+  expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Search conversations"), "beta");
+  expect(screen.queryByRole("button", { name: /Alpha question/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Beta question/ })).toBeInTheDocument();
+  await userEvent.clear(screen.getByLabelText("Search conversations"));
+  await userEvent.type(screen.getByLabelText("Search conversations"), "zzz");
+  expect(await screen.findByText("No matching conversations")).toBeInTheDocument();
+});
+
+it("shows placeholder rows while conversations load, then an empty state", async () => {
+  let release: (value: Response) => void = () => undefined;
+  mockFetch((url) =>
+    url.startsWith("/admin/sessions")
+      ? new Promise<Response>((resolve) => {
+          release = resolve;
+        })
+      : jsonResponse({}),
+  );
+  renderPage(<ChatPage onSelectSession={() => undefined} />);
+  expect(await screen.findByText("Loading conversations")).toBeInTheDocument();
+  await act(async () => {
+    release(jsonResponse({ sessions: [] }));
+  });
+  expect(await screen.findByText("No conversations yet")).toBeInTheDocument();
+  expect(screen.queryByText("Loading conversations")).not.toBeInTheDocument();
+});
+
+it("shows what the assistant did as compact lines with links", async () => {
+  mockFetch((url) =>
+    url.includes("/messages")
+      ? jsonResponse({
+          messages: [
+            { role: "user", content: "Start PROJ-12" },
+            {
+              role: "assistant",
+              content: "",
+              tool_calls: [
+                { id: "c1", type: "function", function: { name: "start_program", arguments: '{"ticket_key":"PROJ-12"}' } },
+              ],
+            },
+            { role: "tool", tool_call_id: "c1", content: '{"program_id":"prog-1","big":{"payload":true}}' },
+            { role: "assistant", content: "Started. See https://github.com/org/web/pull/34" },
+          ],
+        })
+      : jsonResponse({ sessions: [] }),
+  );
+  const { container } = renderPage(<ChatPage sessionId="s1" onSelectSession={() => undefined} />);
+  expect(await screen.findByText("Started a program · PROJ-12")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open program" })).toHaveAttribute("href", "#/programs/prog-1");
+  expect(screen.getByRole("link", { name: /PR #34 in org\/web/ })).toHaveAttribute(
+    "href",
+    "https://github.com/org/web/pull/34",
+  );
+  expect(container.querySelectorAll(".chat-activity")).toHaveLength(1);
+  expect(screen.queryByText(/payload/)).not.toBeInTheDocument();
+});
+
+it("asks about your work rather than naming the orchestrator", async () => {
   mockFetch(() => jsonResponse({ sessions: [] }));
   renderPage(<ChatPage onSelectSession={() => undefined} />);
-  expect(screen.getByLabelText("Message")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "History" })).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Back" }),
-  ).not.toBeInTheDocument();
+  expect(await screen.findByPlaceholderText("Ask about your work…")).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/orchestrator/i);
 });
 
 it("lists search hits and opens the existing thread", async () => {
@@ -493,8 +603,7 @@ it("lists search hits and opens the existing thread", async () => {
   });
 
   renderPage(<ChatPage sessionId="" onSelectSession={onSelect} />);
-  await userEvent.type(screen.getByLabelText("Search transcripts"), "checkout");
-  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  await userEvent.type(screen.getByLabelText("Search conversations"), "checkout");
   await userEvent.click(
     await screen.findByRole("button", { name: /checkout PRD/ }),
   );
@@ -517,16 +626,17 @@ it("shows a blocked slash-invoke summary without an assistant bubble", async () 
       return jsonResponse({ sessions: [] });
     throw new Error(`Unexpected URL ${url}`);
   });
-  renderPage(<ChatPage onSelectSession={() => undefined} />);
+  const { container } = renderPage(<ChatPage onSelectSession={() => undefined} />);
   await userEvent.type(screen.getByLabelText("Message"), "/draft-prd now");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(await findAlert()).toHaveTextContent("Cannot use /draft-prd: draft.");
   expect(
     screen.queryByText("Cannot use /draft-prd: draft.", {
-      selector: ".bubble.assistant",
+      selector: ".chat-msg-assistant *",
     }),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Failed message")).toBeInTheDocument();
+  expect(container.querySelectorAll(".chat-msg-failed")).toHaveLength(1);
+  expect(container.querySelector(".chat-msg-failed")).toHaveTextContent("Not sent");
 });
 
 it("typeahead inserts a resolvable skill pin and hides other agents", async () => {
@@ -608,11 +718,13 @@ it("sends the open chat binding instead of the leftover browser binding", async 
             session_id: "openchat1",
             agent_id: "orchestrator",
             binding_key: "web:open-chat",
+            first_message: "Plan the mock engine",
           },
           {
             session_id: "oldchat01",
             agent_id: "orchestrator",
             binding_key: "web:leftover-chat",
+            first_message: "Older chat",
           },
         ],
       });
@@ -630,7 +742,7 @@ it("sends the open chat binding instead of the leftover browser binding", async 
 
   renderPage(<StatefulChat />);
   await userEvent.click(
-    await screen.findByRole("button", { name: /openchat/ }),
+    await screen.findByRole("button", { name: /Plan the mock engine/ }),
   );
   await userEvent.type(screen.getByLabelText("Message"), "Use a local timer");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));

@@ -1,54 +1,59 @@
 import { useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Link } from "@astryxdesign/core/Link";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Token } from "@astryxdesign/core/Token";
+import { VStack } from "@astryxdesign/core/VStack";
+import { ArrowLeft } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
-import type {
-  KnowledgeEvidence,
-  KnowledgeNote,
-  MemoryDetailResponse,
-  MemoryListResponse,
-  MemoryNote,
-} from "../api/types";
+import type { KnowledgeNote, MemoryDetailResponse, MemoryListResponse, MemoryNote } from "../api/types";
 import { Button } from "../components/Button";
-import { SkeletonRows } from "../components/LoadingState";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { ErrorBanner } from "../components/ErrorBanner";
+import { LoadingState, SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
-import { StatusPill, type SemanticStatus } from "../components/StatusPill";
-import { SplitView } from "../layout/SplitView";
+import { fullTime, relativeTime } from "../format/relativeTime";
+import { useMediaQuery } from "../layout/useMediaQuery";
+import {
+  STATUS_OPTIONS,
+  draftedFromWords,
+  evidenceRows,
+  kindLabel,
+  scopeWords,
+  sourceWords,
+  statusBadge,
+  type NoteLink,
+} from "./memoryModel";
 import { NoteForm, draftFrom, payload, type NoteDraft } from "./NotesEditor";
 
 const SEARCH_DEBOUNCE_MS = 300;
 const LIST_LIMIT = 100;
-const SUMMARY_CHARS = 140;
+const ALL = "all";
 
 type Scope = "" | "org" | "project";
 type StatusFilter = "" | KnowledgeNote["status"];
 type KindFilter = "" | KnowledgeNote["kind"];
 
-const STATUS_PILL: Record<KnowledgeNote["status"], { status: SemanticStatus; label: string }> = {
-  active: { status: "success", label: "Active" },
-  proposed: { status: "warning", label: "Proposed" },
-  retired: { status: "muted", label: "Retired" },
-  rejected: { status: "danger", label: "Rejected" },
-};
-
-const KIND_LABEL: Record<KnowledgeNote["kind"], string> = { avoid: "Avoid", howto: "How to" };
+const styles = stylex.create({
+  // Two filters to a row at phone width, four across on a wide list.
+  filter: { flexBasis: "calc(50% - 4px)", flexGrow: 1, minWidth: 0 },
+  body: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  wrap: { overflowWrap: "anywhere" },
+});
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
-}
-
-function formatTime(value?: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
-
-function summary(body: string): string {
-  const text = (body || "").replace(/\s+/g, " ").trim();
-  return text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS - 1)}…` : text;
-}
-
-function scopeLabel(note: { scope: KnowledgeNote["scope"]; project_key?: string | null }): string {
-  if (note.scope === "org") return "Org";
-  return note.project_key ? `Project ${note.project_key}` : "Project";
 }
 
 export function memoryListUrl(filters: {
@@ -68,16 +73,37 @@ export function memoryListUrl(filters: {
   return `/admin/knowledge/notes?${params.toString()}`;
 }
 
-function EvidenceLink({ item }: { item: KnowledgeEvidence }) {
-  if (!item.url) return null;
-  if (item.url.startsWith("http")) {
-    return (
-      <a href={item.url} target="_blank" rel="noreferrer">
-        {item.url}
-      </a>
-    );
-  }
-  return <span className="mono">{item.url}</span>;
+function NoteLinkView({ link }: { link: NoteLink }) {
+  return (
+    <Link href={link.href} isExternalLink={link.external}>
+      {link.label}
+    </Link>
+  );
+}
+
+function Filter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Selector
+      label={label}
+      aria-label={`${label} filter`}
+      size="sm"
+      value={value || ALL}
+      options={[{ value: ALL, label: "All" }, ...options]}
+      onChange={(next) => onChange(!next || next === ALL ? "" : next)}
+      containerXstyle={styles.filter}
+      presentation="adaptive"
+    />
+  );
 }
 
 export function MemoryPage({
@@ -87,6 +113,7 @@ export function MemoryPage({
   noteId?: string;
   onSelect: (id: string | null) => void;
 }) {
+  const desktop = useMediaQuery("(min-width: 1024px)");
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [scope, setScope] = useState<Scope>("");
@@ -196,109 +223,125 @@ export function MemoryPage({
   const projects = list?.projects || [];
 
   const listPane = (
-    <div className="panel-pad memory-list">
-      <h2>Memory</h2>
-      <p className="muted">Reviewed notes that every run for a project sees: org rules and project notes.</p>
-      <label className="memory-search">
-        Search
-        <input
-          type="search"
-          aria-label="Search notes"
-          placeholder="Search notes"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+    <VStack gap={3} padding={4}>
+      <VStack gap={1}>
+        <Heading level={2}>Memory</Heading>
+        <Text type="supporting">
+          Lessons and rules every run follows, for all projects or just one. Suggested lessons wait for your review.
+        </Text>
+      </VStack>
+      <TextInput
+        type="search"
+        label="Search notes"
+        isLabelHidden
+        placeholder="Search notes"
+        enterKeyHint="search"
+        value={query}
+        onChange={(value) => setQuery(value)}
+        hasClear
+      />
+      <HStack gap={2} wrap="wrap">
+        <Filter
+          label="Status"
+          value={status}
+          options={STATUS_OPTIONS}
+          onChange={(value) => setStatus(value as StatusFilter)}
         />
-      </label>
-      <div className="notes-filters">
-        <label>
-          Scope
-          <select aria-label="Scope filter" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-            <option value="">All</option>
-            <option value="org">Org</option>
-            <option value="project">Project</option>
-          </select>
-        </label>
-        <label>
-          Project
-          <select aria-label="Project filter" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">All projects</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.key} · {project.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Status
-          <select aria-label="Status filter" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
-            <option value="">All</option>
-            <option value="active">Active</option>
-            <option value="proposed">Proposed</option>
-            <option value="retired">Retired</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </label>
-        <label>
-          Kind
-          <select aria-label="Kind filter" value={kind} onChange={(e) => setKind(e.target.value as KindFilter)}>
-            <option value="">All</option>
-            <option value="avoid">Avoid</option>
-            <option value="howto">How to</option>
-          </select>
-        </label>
-      </div>
+        <Filter
+          label="Kind"
+          value={kind}
+          options={[
+            { value: "avoid", label: "Avoid" },
+            { value: "howto", label: "How to" },
+          ]}
+          onChange={(value) => setKind(value as KindFilter)}
+        />
+        <Filter
+          label="Scope"
+          value={scope}
+          options={[
+            { value: "org", label: "Every project" },
+            { value: "project", label: "One project" },
+          ]}
+          onChange={(value) => setScope(value as Scope)}
+        />
+        <Filter
+          label="Project"
+          value={projectId}
+          options={projects.map((project) => ({ value: project.id, label: `${project.key} · ${project.name}` }))}
+          onChange={setProjectId}
+        />
+      </HStack>
       {list?.mode === "text" && (
-        <p className="muted memory-hint" role="note">
-          Semantic search is unavailable; results are full-text matches only.
-        </p>
+        <Text type="supporting" role="note">
+          Smart search is off right now, so results only match the exact words.
+        </Text>
       )}
       {listError && list && (
-        <PageState kind="stale" title="Notes may be stale" detail={listError} onRetry={() => void loadList()} />
+        <PageState kind="stale" title="Notes may be out of date" detail={listError} onRetry={() => void loadList()} />
       )}
       {!list && listLoading ? (
-        <SkeletonRows label="Loading notes" rows={5} rowHeight={56} />
+        <SkeletonRows label="Loading notes" rows={5} rowHeight={72} />
       ) : !list && listError ? (
         <PageState kind="error" title="Could not load notes" detail={listError} onRetry={() => void loadList()} />
       ) : list && notes.length === 0 ? (
-        <PageState kind="empty" title="No notes" detail={q ? "Nothing matches this search." : "No notes match these filters."} />
+        <EmptyPanel
+          compact
+          title="No notes"
+          description={q ? "Nothing matches this search." : "No notes match these filters."}
+        />
       ) : (
-        <ul className="memory-rows" aria-label="Notes">
+        <List aria-label="Notes" hasDividers>
           {notes.map((note) => {
-            const pill = STATUS_PILL[note.status];
+            const badge = statusBadge(note.status);
+            const facts = [kindLabel(note.kind), scopeWords(note), note.source === "drafted" ? "Drafted from tickets" : ""]
+              .filter(Boolean)
+              .join(" · ");
+            const usage = [
+              `Used by ${note.use_count || 0} runs`,
+              note.updated_at ? `Updated ${relativeTime(note.updated_at)}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
-              <li key={note.id}>
-                <button
-                  className={`row-card ${noteId === note.id ? "selected" : ""}`}
-                  title={note.title}
-                  onClick={() => onSelect(note.id)}
-                >
-                  <span className="row-title">{note.title}</span>
-                  <span className="memory-summary muted">{summary(note.body)}</span>
-                  <span className="row-meta">
-                    <span className="proj-tag">{KIND_LABEL[note.kind] || note.kind}</span>
-                    <span className="row-subtitle">{scopeLabel(note)}</span>
-                    {pill && <StatusPill status={pill.status} label={pill.label} />}
-                    {note.source === "drafted" && <span className="proj-tag memory-drafted">Drafted from a run</span>}
-                  </span>
-                  <span className="row-meta muted memory-row-facts">
-                    <span>Used by {note.use_count || 0} runs</span>
-                    {note.updated_at && <span>Updated {formatTime(note.updated_at)}</span>}
-                  </span>
-                </button>
-              </li>
+              <ListItem
+                key={note.id}
+                itemKey={note.id}
+                isSelected={noteId === note.id}
+                onClick={() => onSelect(note.id)}
+                align="start"
+                label={
+                  <Text weight="semibold" maxLines={2} hasTruncateTooltip={false}>
+                    {note.title}
+                  </Text>
+                }
+                description={
+                  <VStack gap={1}>
+                    <Text type="supporting" maxLines={2} hasTruncateTooltip={false}>
+                      {note.body}
+                    </Text>
+                    <HStack gap={2} align="center" wrap="wrap">
+                      <Badge variant={badge.variant} label={badge.label} />
+                      <Text type="supporting">{facts}</Text>
+                    </HStack>
+                    <Text type="supporting">{usage}</Text>
+                  </VStack>
+                }
+              />
             );
           })}
-        </ul>
+        </List>
       )}
-    </div>
+    </VStack>
   );
 
   function renderDetail() {
     if (!noteId) {
-      return <PageState kind="empty" title="Select a note" detail="Choose a note to see its evidence and history." />;
+      return (
+        <EmptyPanel title="Pick a note" description="Choose a note to see the lesson, where it came from and its history." />
+      );
     }
-    if (detailLoading && !detail) return <PageState kind="loading" title="Loading note" />;
+    if (detailLoading && !detail) return <LoadingState label="Loading note" size="page" />;
     if (detailError || !detail) {
       return (
         <PageState
@@ -310,138 +353,62 @@ export function MemoryPage({
       );
     }
     const note = detail.note;
-    const pill = STATUS_PILL[note.status];
+    const badge = statusBadge(note.status);
     const canWrite = Boolean(detail.can_write && note.can_write !== false);
     const evidence = note.evidence || [];
-    const draftedFrom = detail.drafted_from?.length
-      ? detail.drafted_from
-      : evidence.filter((item) => item.type === "drafted_from");
+    const draftedFrom = (
+      detail.drafted_from?.length ? detail.drafted_from : evidence.filter((item) => item.type === "drafted_from")
+    ).map((item, index) => draftedFromWords(item, index));
+    const rows = evidenceRows(evidence);
     const projectKey = detail.project?.key || note.project_key;
+    const showActions = canWrite && (note.status === "proposed" || (note.status === "active" && !draft));
+    const summaryLine = [
+      kindLabel(note.kind),
+      scopeWords({ scope: note.scope, project_key: projectKey }),
+      note.updated_at ? `Updated ${relativeTime(note.updated_at)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
     return (
-      <section className="inbox-detail memory-detail" aria-label="Note detail">
-        <header className="detail-header">
-          <div>
-            <h2>{note.title}</h2>
-            <p className="mono muted">{note.id} · version {note.version}</p>
-          </div>
-          {pill && <StatusPill status={pill.status} label={pill.label} />}
-        </header>
-        {notice && (
-          <p className="memory-notice" role="alert">
-            {notice}
-          </p>
+      <VStack as="section" gap={4} aria-label="Note detail">
+        <VStack gap={2}>
+          <Heading level={2}>{note.title}</Heading>
+          <HStack gap={2} align="center" wrap="wrap">
+            <Badge variant={badge.variant} label={badge.label} />
+            <Text type="supporting">{summaryLine}</Text>
+          </HStack>
+        </VStack>
+        {showActions && (
+          <HStack gap={2} wrap="wrap" aria-label="Note actions" role="group">
+            {note.status === "proposed" && (
+              <>
+                <Button variant="primary" busy={busy} onClick={() => setNoteStatus(note, "active")}>
+                  Approve
+                </Button>
+                <Button variant="secondary" busy={busy} onClick={() => setNoteStatus(note, "rejected")}>
+                  Dismiss
+                </Button>
+              </>
+            )}
+            {note.status === "active" && (
+              <>
+                <Button variant="secondary" busy={busy} onClick={() => setDraft(draftFrom(note))}>
+                  Edit
+                </Button>
+                <Button variant="danger" busy={busy} onClick={() => setNoteStatus(note, "retired")}>
+                  Archive
+                </Button>
+              </>
+            )}
+          </HStack>
         )}
-        {actionError && (
-          <p className="field-error" role="alert">
-            {actionError}
-          </p>
-        )}
-        <div className="detail-sections">
-          <section className="detail-card" aria-label="Note">
-            <h3>{KIND_LABEL[note.kind] || note.kind}</h3>
-            <p>{note.body}</p>
-            {note.why && (
-              <p className="muted">
-                <strong>Why:</strong> {note.why}
-              </p>
-            )}
-            <dl className="memory-facts">
-              <dt>Scope</dt>
-              <dd>{note.scope === "org" ? "Org" : "Project"}</dd>
-              {note.scope === "project" && (
-                <>
-                  <dt>Project</dt>
-                  <dd>{detail.project ? `${detail.project.key} · ${detail.project.name}` : projectKey || note.project_id}</dd>
-                </>
-              )}
-              <dt>Source</dt>
-              <dd>{note.source}</dd>
-              <dt>Used by</dt>
-              <dd>{note.use_count || 0} runs</dd>
-              {note.proposed_by && (
-                <>
-                  <dt>Proposed by</dt>
-                  <dd>{note.proposed_by}</dd>
-                </>
-              )}
-              {note.approved_by && (
-                <>
-                  <dt>Approved by</dt>
-                  <dd>{note.approved_by}</dd>
-                </>
-              )}
-              {note.created_at && (
-                <>
-                  <dt>Created</dt>
-                  <dd>{formatTime(note.created_at)}</dd>
-                </>
-              )}
-              {note.updated_at && (
-                <>
-                  <dt>Updated</dt>
-                  <dd>{formatTime(note.updated_at)}</dd>
-                </>
-              )}
-            </dl>
-            {(note.applies_to || []).length > 0 && (
-              <ul className="memory-chips" aria-label="Applies to">
-                {note.applies_to.map((item) => (
-                  <li key={item} className="proj-tag">
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          {draftedFrom.length > 0 && (
-            <section className="detail-card" aria-label="Drafted from">
-              <h3>Drafted from</h3>
-              <ul>
-                {draftedFrom.map((item, index) => (
-                  <li key={`${item.ref || ""}-${index}`}>
-                    {item.ref && <span className="mono">{item.ref}</span>} <EvidenceLink item={item} />
-                    {item.excerpt && <p className="muted">{item.excerpt}</p>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          <section className="detail-card" aria-label="Evidence">
-            <h3>Evidence</h3>
-            {evidence.length === 0 ? (
-              <p className="muted">No evidence recorded.</p>
-            ) : (
-              <ul>
-                {evidence.map((item, index) => (
-                  <li key={`${item.type || ""}-${item.ref || ""}-${index}`}>
-                    <span className="proj-tag">{item.type || "evidence"}</span>{" "}
-                    {item.ref && <span className="mono">{item.ref}</span>} <EvidenceLink item={item} />
-                    {item.excerpt && <p className="muted">{item.excerpt}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <section className="detail-card" aria-label="Version history">
-            <h3>Version history</h3>
-            {(detail.versions || []).length === 0 ? (
-              <p className="muted">No earlier versions.</p>
-            ) : (
-              <ul>
-                {detail.versions.map((item) => (
-                  <li key={item.version}>
-                    <strong>Version {item.version}</strong>
-                    {item.changed_by && <> · {item.changed_by}</>}
-                    {item.change_reason && <> · {item.change_reason}</>}
-                    {item.created_at && <span className="muted"> · {formatTime(item.created_at)}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          {draft && canWrite && note.status === "active" && (
-            <section className="detail-card" aria-label="Edit note">
-              <h3>Edit note</h3>
+        {notice && <Banner status="warning" role="alert" title={notice} />}
+        {actionError && <ErrorBanner message={actionError} />}
+        {draft && canWrite && note.status === "active" && (
+          <Card role="region" aria-label="Edit note">
+            <VStack gap={3}>
+              <Heading level={3}>Edit note</Heading>
               <NoteForm
                 draft={draft}
                 busy={busy}
@@ -450,47 +417,165 @@ export function MemoryPage({
                 onSubmit={() => saveEdit(note, draft)}
                 submitLabel="Save changes"
               />
-              <Button variant="ghost" onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
-            </section>
-          )}
-        </div>
-        {canWrite && (note.status === "proposed" || (note.status === "active" && !draft)) && (
-          <footer className="detail-actions" aria-label="Note actions">
-            {note.status === "proposed" && (
-              <>
-                <Button variant="danger" busy={busy} onClick={() => setNoteStatus(note, "rejected")}>
-                  Reject
+              <HStack>
+                <Button variant="ghost" onClick={() => setDraft(null)}>
+                  Cancel
                 </Button>
-                <Button variant="primary" busy={busy} onClick={() => setNoteStatus(note, "active")}>
-                  Approve
-                </Button>
-              </>
-            )}
-            {note.status === "active" && (
-              <>
-                <Button variant="danger" busy={busy} onClick={() => setNoteStatus(note, "retired")}>
-                  Archive
-                </Button>
-                <Button variant="secondary" busy={busy} onClick={() => setDraft(draftFrom(note))}>
-                  Edit
-                </Button>
-              </>
-            )}
-          </footer>
+              </HStack>
+            </VStack>
+          </Card>
         )}
-      </section>
+        <Card role="region" aria-label="The lesson">
+          <VStack gap={2}>
+            <Heading level={3}>{note.kind === "avoid" ? "What to avoid" : "How to do it"}</Heading>
+            <Text as="p" xstyle={styles.body}>
+              {note.body}
+            </Text>
+            {note.why && (
+              <Text as="p" type="supporting">
+                Why: {note.why}
+              </Text>
+            )}
+            {(note.applies_to || []).length > 0 && (
+              <VStack gap={1}>
+                <Text type="label">Applies to</Text>
+                <HStack as="ul" gap={1} wrap="wrap" aria-label="Applies to" xstyle={styles.plainList}>
+                  {note.applies_to.map((item) => (
+                    <HStack as="li" key={item}>
+                      <Token size="sm" label={item} />
+                    </HStack>
+                  ))}
+                </HStack>
+              </VStack>
+            )}
+          </VStack>
+        </Card>
+        {draftedFrom.length > 0 && (
+          <Card role="region" aria-label="Where it came from">
+            <VStack gap={2}>
+              <Heading level={3}>Where it came from</Heading>
+              {draftedFrom.map((view) => (
+                <VStack key={view.key} gap={0.5}>
+                  <Text weight="medium">{view.headline}</Text>
+                  {view.detail && <Text type="supporting">{view.detail}</Text>}
+                  {view.link && <NoteLinkView link={view.link} />}
+                </VStack>
+              ))}
+            </VStack>
+          </Card>
+        )}
+        <Card role="region" aria-label="Evidence">
+          <VStack gap={2}>
+            <Heading level={3}>Evidence</Heading>
+            {rows.length === 0 ? (
+              <Text type="supporting">No tickets or pull requests recorded.</Text>
+            ) : (
+              <List density="compact" hasDividers aria-label="Evidence items">
+                {rows.map((row) => (
+                  <ListItem
+                    key={row.key}
+                    label={
+                      <HStack gap={2} align="center" wrap="wrap">
+                        {row.text && <Text>{row.text}</Text>}
+                        {row.link && <NoteLinkView link={row.link} />}
+                      </HStack>
+                    }
+                    description={row.note || undefined}
+                  />
+                ))}
+              </List>
+            )}
+          </VStack>
+        </Card>
+        <Card role="region" aria-label="About this note">
+          <VStack gap={2}>
+            <Heading level={3}>About this note</Heading>
+            <MetadataList>
+              <MetadataListItem label="Scope">{scopeWords({ scope: note.scope, project_key: projectKey })}</MetadataListItem>
+              {note.scope === "project" && (
+                <MetadataListItem label="Project">
+                  {detail.project ? `${detail.project.key} · ${detail.project.name}` : projectKey || note.project_id || "Unknown"}
+                </MetadataListItem>
+              )}
+              <MetadataListItem label="Source">{sourceWords(note.source)}</MetadataListItem>
+              <MetadataListItem label="Used by">{`${note.use_count || 0} runs`}</MetadataListItem>
+              {note.proposed_by ? <MetadataListItem label="Proposed by">{note.proposed_by}</MetadataListItem> : null}
+              {note.approved_by ? <MetadataListItem label="Approved by">{note.approved_by}</MetadataListItem> : null}
+              {note.created_at ? <MetadataListItem label="Created">{fullTime(note.created_at)}</MetadataListItem> : null}
+              {note.updated_at ? <MetadataListItem label="Updated">{fullTime(note.updated_at)}</MetadataListItem> : null}
+            </MetadataList>
+          </VStack>
+        </Card>
+        <Card role="region" aria-label="Version history">
+          <VStack gap={2}>
+            <Heading level={3}>Version history</Heading>
+            {(detail.versions || []).length === 0 ? (
+              <Text type="supporting">No earlier versions.</Text>
+            ) : (
+              <List density="compact" hasDividers>
+                {detail.versions.map((item) => (
+                  <ListItem
+                    key={item.version}
+                    label={[`Version ${item.version}`, item.changed_by, item.change_reason].filter(Boolean).join(" · ")}
+                    description={item.created_at ? fullTime(item.created_at) : undefined}
+                  />
+                ))}
+              </List>
+            )}
+          </VStack>
+        </Card>
+        <Collapsible defaultIsOpen={false} trigger={<Text type="supporting">Technical details</Text>}>
+          <MetadataList>
+            <MetadataListItem label="Note id">
+              <Text type="code" xstyle={styles.wrap}>{note.id}</Text>
+            </MetadataListItem>
+            <MetadataListItem label="Version">{String(note.version)}</MetadataListItem>
+            <MetadataListItem label="Status">{note.status}</MetadataListItem>
+            <MetadataListItem label="Source">{note.source || "none"}</MetadataListItem>
+            {evidence.length > 0 ? (
+              <MetadataListItem label="Evidence refs">
+                <VStack gap={0.5}>
+                  {evidence.map((item, index) => (
+                    <Text key={index} type="code" xstyle={styles.wrap}>
+                      {[item.type, item.ref, item.url].filter(Boolean).join(" ")}
+                    </Text>
+                  ))}
+                </VStack>
+              </MetadataListItem>
+            ) : null}
+          </MetadataList>
+        </Collapsible>
+      </VStack>
     );
   }
 
+  const phoneDetail = !desktop && Boolean(noteId);
+
   return (
-    <SplitView
-      className="memory-split"
-      list={listPane}
-      detail={renderDetail()}
-      detailOpen={Boolean(noteId)}
-      onCloseDetail={() => onSelect(null)}
-    />
+    <HStack className="split memory-split" gap={0}>
+      {(desktop || !phoneDetail) && (
+        <aside className="split-list" aria-label="Notes list">
+          {listPane}
+        </aside>
+      )}
+      {(desktop || phoneDetail) && (
+        <VStack as="section" className="split-detail" gap={3} aria-label="Note">
+          {phoneDetail && (
+            <HStack>
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                icon={<ArrowLeft size={16} aria-hidden="true" />}
+                onClick={() => onSelect(null)}
+              >
+                Back
+              </Button>
+            </HStack>
+          )}
+          {renderDetail()}
+        </VStack>
+      )}
+    </HStack>
   );
 }

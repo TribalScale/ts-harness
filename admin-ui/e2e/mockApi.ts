@@ -7,6 +7,8 @@
 import type { Page, Route } from "@playwright/test";
 import * as fx from "./fixtures";
 import { programsAndWorkflowsRoute } from "./fixtures.programs";
+import * as liveTabs from "./liveTabsFixtures";
+import { chatMemoryResponse } from "./chatMemoryFixtures";
 
 const API_PREFIXES = ["/admin", "/healthz", "/session", "/intake", "/cron", "/workflow"];
 
@@ -64,9 +66,12 @@ export async function mockApi(page: Page): Promise<MockApi> {
         return json(route, { status: "cancelled", cancelled: [{ key: "pending_program", description: fx.proposalItem.title }] });
       }
       if (path === "/admin/live") return json(route, fx.liveResponse());
-      if (path === "/admin/history") {
-        return json(route, { generated_at: new Date().toISOString(), days: 14, items: [], total: 0, facets: { projects: [], repos: [], outcomes: [] } });
-      }
+      // Live Files, History and Metrics tabs (e2e/liveTabsFixtures.ts).
+      if (path === "/admin/history") return json(route, liveTabs.history());
+      if (path === "/admin/live/files") return json(route, new URL(request.url()).searchParams.get("after") === "0" ? liveTabs.fileEvents() : { events: [], next_after: 108 });
+      if (path.startsWith("/admin/live/files/")) return json(route, liveTabs.fileEventDetail(path.split("/").pop() || ""));
+      if (path === "/admin/metrics") return json(route, liveTabs.metrics());
+      if (path === "/admin/improvements") return json(route, liveTabs.improvements());
       if (path.startsWith("/admin/programs/") && path.endsWith("/story")) return json(route, fx.ticketStory());
       if (path === "/admin/runtime-settings") return json(route, { ...settings, draft });
       if (path === "/admin/runtime-settings/drafts" && method === "POST") return json(route, { draft });
@@ -81,6 +86,8 @@ export async function mockApi(page: Page): Promise<MockApi> {
       if (path === "/healthz") return json(route, { status: "ok", components: {} });
       const programsOrWorkflows = programsAndWorkflowsRoute(path, method);
       if (programsOrWorkflows !== undefined) return json(route, programsOrWorkflows);
+      const chatMemory = chatMemoryResponse(path, method);
+      if (chatMemory !== undefined) return json(route, chatMemory);
       // Anything else the pages touch on the way: an empty but valid answer.
       return json(route, method === "GET" ? {} : { status: "ok" });
     },

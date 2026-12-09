@@ -250,7 +250,7 @@ def delivery_metrics(
             continue
         base = {
             "workflow_id": view["workflow_id"], "program_id": run["program_id"], "program_label": run["program_label"],
-            "jira_issue_key": view["jira_issue_key"], "label": view["label"], "pr_url": view["pr_url"],
+            "jira_issue_key": view["jira_issue_key"], "title": view.get("title") or "", "label": view["label"], "pr_url": view["pr_url"],
             "project": run["project"], "repo": repo_name, **run["ended"],
         }
         collected.append((base, ts.ticket_story(memory, run["workflow"], now=now), run["tasks"], run["ended"]))

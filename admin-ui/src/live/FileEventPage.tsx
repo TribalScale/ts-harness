@@ -1,32 +1,20 @@
 import { useEffect, useState } from "react";
+import { Badge } from "@astryxdesign/core/Badge";
+import { Card } from "@astryxdesign/core/Card";
+import { CodeBlock } from "@astryxdesign/core/CodeBlock";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import type { FileEventDetail } from "../api/types";
-import { KIND_LABELS, eventSummary, eventTime } from "./FileFeed";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
-
-function DiffExcerpt({ text }: { text: string }) {
-  return (
-    <pre className="diff-excerpt mono" aria-label="Change">
-      {text.split("\n").map((line, index) => {
-        const tone = line.startsWith("+++") || line.startsWith("---")
-          ? "diff-file"
-          : line.startsWith("@@")
-            ? "diff-hunk"
-            : line.startsWith("+")
-              ? "diff-add"
-              : line.startsWith("-")
-                ? "diff-del"
-                : "";
-        return (
-          <span key={index} className={tone}>
-            {line}
-            {"\n"}
-          </span>
-        );
-      })}
-    </pre>
-  );
-}
+import { LineCounts, eventSummary, eventTime } from "./FileFeed";
+import { FILE_CHANGE_BADGE, FILE_CHANGE_WORDS, relativeTime } from "./liveTabsFormat";
 
 /** One file change: the diff, where it happened, the file's history in the run, checks that failed on it. */
 export function FileEventPage({ eventId }: { eventId: string }) {
@@ -41,122 +29,129 @@ export function FileEventPage({ eventId }: { eventId: string }) {
       .catch((e: any) => setError(String(e.message || e)));
   }, [eventId]);
 
+  const back = (
+    <Link href="#/live/files" type="supporting">
+      ← All file changes
+    </Link>
+  );
   if (error)
     return (
-      <div className="error-banner" role="alert">
-        {error}
-      </div>
+      <VStack gap={3}>
+        {back}
+        <ErrorBanner message={error} />
+      </VStack>
     );
   if (!detail) return <LoadingState label="Loading file change" />;
   const { event, history, failed_checks: failed } = detail;
+  const when = relativeTime(event.at);
   return (
-    <article className="file-event-page">
-      <p>
-        <a href="#/live/files">← All file changes</a>
-      </p>
-      <h2>
-        <span className={`file-event-kind file-event-kind-${event.kind}`}>{KIND_LABELS[event.kind]}</span>{" "}
-        <span className="mono">{eventSummary(event)}</span>
-      </h2>
-      <dl className="file-event-facts">
-        <dt>When</dt>
-        <dd>{eventTime(event.at)}</dd>
-        {event.work_order_id && (
-          <>
-            <dt>Ticket</dt>
-            <dd>
-              {event.program_id ? (
-                <a href={`#/programs/${event.program_id}`}>{event.work_order_id}</a>
-              ) : (
-                event.work_order_id
-              )}
-            </dd>
-          </>
-        )}
-        <dt>Step</dt>
-        <dd>{event.step || "—"}</dd>
-        <dt>By</dt>
-        <dd>{event.actor === "harness" ? "The harness (a revert or a base merge)" : "The coding agent"}</dd>
-        {(event.additions > 0 || event.deletions > 0) && (
-          <>
-            <dt>Lines</dt>
-            <dd className="mono">
-              <span className="diff-add">+{event.additions}</span> <span className="diff-del">−{event.deletions}</span>
-            </dd>
-          </>
-        )}
-        {detail.pr_url && (
-          <>
-            <dt>Pull request</dt>
-            <dd>
-              <a href={detail.pr_url} target="_blank" rel="noreferrer">
+    <VStack as="article" gap={4} aria-label="File change">
+      {back}
+      <VStack gap={2}>
+        <HStack gap={2} align="center" wrap="wrap">
+          <Badge variant={FILE_CHANGE_BADGE[event.kind]} label={FILE_CHANGE_WORDS[event.kind]} />
+          <LineCounts additions={event.additions} deletions={event.deletions} />
+        </HStack>
+        <Heading level={3} wordBreak="break-all">
+          {eventSummary(event)}
+        </Heading>
+      </VStack>
+      <Card padding={4}>
+        <MetadataList columns="multi">
+          <MetadataListItem label="When">
+            {when ? `${when} (${eventTime(event.at)})` : "—"}
+          </MetadataListItem>
+          {event.work_order_id ? (
+            <MetadataListItem label="Ticket">
+              {event.program_id ? <Link href={`#/programs/${event.program_id}`}>{event.work_order_id}</Link> : event.work_order_id}
+            </MetadataListItem>
+          ) : null}
+          <MetadataListItem label="Step">{event.step || "—"}</MetadataListItem>
+          <MetadataListItem label="By">
+            {event.actor === "harness" ? "The harness (a revert or a base merge)" : "The coding agent"}
+          </MetadataListItem>
+          {detail.pr_url ? (
+            <MetadataListItem label="Pull request">
+              <Link href={detail.pr_url} isExternalLink>
                 {detail.pr_url}
-              </a>
-            </dd>
-          </>
-        )}
-      </dl>
+              </Link>
+            </MetadataListItem>
+          ) : null}
+        </MetadataList>
+      </Card>
 
       {event.kind === "bulk" && event.paths && event.paths.length > 0 && (
-        <section className="detail-card">
-          <h3>Files ({event.file_count})</h3>
-          <ul className="mono file-event-paths">
-            {event.paths.map((path) => (
-              <li key={path}>{path}</li>
-            ))}
-          </ul>
-          {event.file_count > event.paths.length && <p className="muted">and {event.file_count - event.paths.length} more</p>}
-        </section>
+        <Card padding={4}>
+          <VStack gap={2}>
+            <Heading level={4}>Files ({event.file_count})</Heading>
+            <List density="compact" edge="flush">
+              {event.paths.map((path) => (
+                <ListItem key={path} label={<Text type="code">{path}</Text>} />
+              ))}
+            </List>
+            {event.file_count > event.paths.length && (
+              <Text type="supporting">and {event.file_count - event.paths.length} more</Text>
+            )}
+          </VStack>
+        </Card>
       )}
 
       {event.kind !== "bulk" && (
-        <section className="detail-card">
-          <h3>Change</h3>
+        <VStack gap={2} as="section" aria-label="Change">
+          <Heading level={4}>Change</Heading>
           {event.binary ? (
-            <p className="muted">A binary or very large file: no excerpt.</p>
+            <Text type="supporting">A binary or very large file: no excerpt.</Text>
           ) : event.excerpt ? (
-            <DiffExcerpt text={event.excerpt} />
+            <CodeBlock code={event.excerpt.replace(/\n$/, "")} isDiff width="100%" isWrapped size="sm" />
           ) : (
-            <p className="muted">No line changes{event.kind === "renamed" ? " (renamed only)" : ""}.</p>
+            <Text type="supporting">No line changes{event.kind === "renamed" ? " (renamed only)" : ""}.</Text>
           )}
-          {event.truncated && <p className="muted">The excerpt shows the first 200 lines of the change.</p>}
-          {event.masked && <p className="muted">Values that looked like secrets are shown as ***.</p>}
-        </section>
+          {event.truncated && <Text type="supporting">The excerpt shows the first 200 lines of the change.</Text>}
+          {event.masked && <Text type="supporting">Values that looked like secrets are shown as ***.</Text>}
+        </VStack>
       )}
 
       {failed.length > 0 && (
-        <section className="detail-card">
-          <h3>Checks that failed on this file</h3>
+        <VStack gap={2} as="section" aria-label="Checks that failed on this file">
+          <Heading level={4}>Checks that failed on this file</Heading>
           {failed.map((check, index) => (
-            <div key={index}>
-              <p>
-                <strong>{check.check}</strong> <span className="muted mono">{check.command}</span>
-              </p>
-              <pre className="mono diff-excerpt">{check.output_tail}</pre>
-            </div>
+            <VStack key={index} gap={1}>
+              <HStack gap={2} wrap="wrap" align="center">
+                <Text weight="semibold">{check.check}</Text>
+                <Text type="code" color="secondary">
+                  {check.command}
+                </Text>
+              </HStack>
+              <CodeBlock code={check.output_tail || ""} width="100%" isWrapped size="sm" />
+            </VStack>
           ))}
-        </section>
+        </VStack>
       )}
 
-      <section className="detail-card">
-        <h3>This file in the run</h3>
-        <ol className="file-event-list">
+      <VStack gap={2} as="section" aria-label="This file in the run">
+        <Heading level={4}>This file in the run</Heading>
+        <List hasDividers density="compact" edge="flush">
           {history.map((item) => (
-            <li key={item.id} className={item.id === event.id ? "file-event file-event-current" : "file-event"}>
-              <a href={`#/live/files/${item.id}`} className="file-event-link">
-                <span className="muted mono file-event-time">{eventTime(item.at)}</span>
-                <span className={`file-event-kind file-event-kind-${item.kind}`}>{KIND_LABELS[item.kind]}</span>
-                {(item.additions > 0 || item.deletions > 0) && (
-                  <span className="mono file-event-counts">
-                    <span className="diff-add">+{item.additions}</span> <span className="diff-del">−{item.deletions}</span>
-                  </span>
-                )}
-                {item.step && <span className="muted file-event-step">{item.step}</span>}
-              </a>
-            </li>
+            <ListItem
+              key={item.id}
+              isSelected={item.id === event.id}
+              startContent={<Badge variant={FILE_CHANGE_BADGE[item.kind]} label={FILE_CHANGE_WORDS[item.kind]} />}
+              label={
+                <Link href={`#/live/files/${item.id}`}>
+                  {eventTime(item.at) || "Change"}
+                  {item.id === event.id ? " (this change)" : ""}
+                </Link>
+              }
+              description={
+                <HStack gap={2} wrap="wrap" align="center">
+                  <LineCounts additions={item.additions} deletions={item.deletions} />
+                  {item.step && <Text type="supporting">{item.step}</Text>}
+                </HStack>
+              }
+            />
           ))}
-        </ol>
-      </section>
-    </article>
+        </List>
+      </VStack>
+    </VStack>
   );
 }

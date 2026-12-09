@@ -137,6 +137,23 @@ class TranscriptStore:
             elif self.path and self.path.exists():
                 self._clear_jsonl(session_id)
 
+    def first_user_messages(self, session_ids: list[str]) -> dict[str, str]:
+        """The first user message of each session, for naming conversations in a list.
+
+        Sessions with no user message are left out. One pass over the store, not one
+        query per session.
+        """
+        wanted = [sid for sid in dict.fromkeys(session_ids) if sid]
+        if not wanted:
+            return {}
+        with self._lock:
+            if self.db_url:
+                self._ensure_postgres_loaded()
+                return self._first_user_postgres(wanted)
+            if self.path and self.path.exists():
+                return self._first_user_jsonl(wanted)
+        return {}
+
     def search(self, *, tenant_id: str, query: str, limit: int = 20) -> list[TranscriptHit]:
         q = str(query or "").strip()
         if not q:
@@ -197,6 +214,25 @@ class TranscriptStore:
         if len(rows) > limit:
             rows = rows[-limit:]
         return rows
+
+    def _first_user_jsonl(self, session_ids: list[str]) -> dict[str, str]:
+        assert self.path is not None
+        wanted = set(session_ids)
+        best: dict[str, tuple[int, str]] = {}
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            sid = str(row.get("session_id", ""))
+            if sid not in wanted or row.get("role") != "user":
+                continue
+            content = str(row.get("content") or "").strip()
+            if not content:
+                continue
+            seq = int(row.get("seq", 0))
+            if sid not in best or seq < best[sid][0]:
+                best[sid] = (seq, content)
+        return {sid: content for sid, (_, content) in best.items()}
 
     def _append_jsonl(self, session_id: str, messages: list[dict[str, Any]]) -> None:
         assert self.path is not None
@@ -275,6 +311,24 @@ class TranscriptStore:
                 msg["tool_call_id"] = tool_call_id
             messages.append(msg)
         return messages
+
+    def _first_user_postgres(self, session_ids: list[str]) -> dict[str, str]:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT DISTINCT ON (session_id) session_id, content
+                    FROM runtime_transcript_messages
+                    WHERE session_id = ANY(%s)
+                      AND role = 'user'
+                      AND COALESCE(TRIM(content), '') <> ''
+                    ORDER BY session_id, seq ASC
+                    """,
+                    (list(session_ids),),
+                )
+                rows = cur.fetchall()
+            conn.commit()
+        return {str(sid): str(content).strip() for sid, content in rows}
 
     def _append_postgres(self, session_id: str, messages: list[dict[str, Any]]) -> None:
         from psycopg.types.json import Jsonb
