@@ -42,7 +42,7 @@
   --ts-warn-bar: #C2700E;
   --ts-danger: #A8281B;
   --ts-danger-soft: #FCEBE9;
-  --ts-font: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ts-font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 * {
