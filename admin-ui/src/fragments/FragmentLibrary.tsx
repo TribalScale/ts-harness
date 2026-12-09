@@ -4,7 +4,9 @@ import { Button } from "../components/Button";
 import { PlusIcon } from "../components/PlusIcon";
 import { SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
+import { Stack } from "@astryxdesign/core/Stack";
 import { Tabs, tabButtonId, tabPanelId } from "../components/Tabs";
+import { DefinitionList, LibraryHeader } from "../workflows/DefinitionParts";
 import {
   LIBRARY_STATUS_LABELS,
   LIBRARY_STATUSES,
@@ -70,18 +72,18 @@ export function FragmentLibrary({
   }, [fragments.length, selectedStatus]);
 
   return (
-    <div className="workflow-library panel-pad">
-      <div className="workflow-library-header">
-        <div>
-          <h2>Fragments</h2>
-          <p className="muted">Reusable stage groups that workflows include by id and version.</p>
-        </div>
-        {canEdit && (
-          <Button variant="primary" type="button" icon={<PlusIcon />} onClick={onNew}>
-            New fragment
-          </Button>
-        )}
-      </div>
+    <Stack gap={3} padding={4}>
+      <LibraryHeader
+        title="Fragments"
+        description="Reusable groups of steps that workflows include by name and version."
+        actions={
+          canEdit ? (
+            <Button variant="primary" size="sm" type="button" icon={<PlusIcon />} onClick={onNew}>
+              New fragment
+            </Button>
+          ) : undefined
+        }
+      />
       {error && (
         <div className="error" role="alert">
           {error}
@@ -111,44 +113,34 @@ export function FragmentLibrary({
               role="tabpanel"
               hidden={statusTab !== status}
               aria-labelledby={tabButtonId("fragment-library-status", status)}
-              className="workflow-library-section"
               aria-label={`${status} fragments`}
             >
-              {groups[status].map((item) => {
-                const route: FragmentRoute =
-                  item.status === "draft" && item.id
-                    ? { kind: "draft", draftId: item.id }
-                    : { kind: "fragment", fragmentId: item.fragment_id };
-                const isSelected =
-                  (selected.kind === "draft" && route.kind === "draft" && selected.draftId === route.draftId) ||
-                  (selected.kind === "fragment" &&
-                    route.kind === "fragment" &&
-                    selected.fragmentId === route.fragmentId);
-                return (
-                  <article
-                    key={`${item.status}:${item.id || item.fragment_id}`}
-                    className={`workflow-card ${isSelected ? "selected" : ""}`}
-                  >
-                    <button className="workflow-card-main" onClick={() => onSelect(route)}>
-                      <span className="row-title">{item.display_name || item.fragment_id}</span>
-                      <span className="row-meta">
-                        <span className="mono">{item.fragment_id}</span>
-                        <span>{item.definition_version || "draft"}</span>
-                        {item.stage_names && <span>{item.stage_names.length} stages</span>}
-                      </span>
-                    </button>
-                    <div className="row-actions">
-                      <Button variant="secondary" size="sm" type="button" onClick={() => onSelect(route)}>
-                        {item.status === "draft" ? "Edit" : "View"}
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })}
+              <DefinitionList
+                label={`${LIBRARY_STATUS_LABELS[status]} (${groups[status].length})`}
+                items={groups[status].map((item) => {
+                  const route: FragmentRoute =
+                    item.status === "draft" && item.id
+                      ? { kind: "draft", draftId: item.id }
+                      : { kind: "fragment", fragmentId: item.fragment_id };
+                  const isSelected =
+                    (selected.kind === "draft" && route.kind === "draft" && selected.draftId === route.draftId) ||
+                    (selected.kind === "fragment" && route.kind === "fragment" && selected.fragmentId === route.fragmentId);
+                  return {
+                    key: `${item.status}:${item.id || item.fragment_id}`,
+                    name: item.display_name || item.fragment_id,
+                    id: item.fragment_id,
+                    version: item.status === "draft" ? undefined : item.definition_version,
+                    detail: item.stage_names ? `${item.stage_names.length} steps` : undefined,
+                    selected: isSelected,
+                    openLabel: item.status === "draft" ? "Edit" : "View",
+                    onOpen: () => onSelect(route),
+                  };
+                })}
+              />
             </section>
           ))}
         </>
       )}
-    </div>
+    </Stack>
   );
 }

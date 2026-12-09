@@ -6,6 +6,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 import * as fx from "./fixtures";
+import { programsAndWorkflowsRoute } from "./fixtures.programs";
 import * as liveTabs from "./liveTabsFixtures";
 import { chatMemoryResponse } from "./chatMemoryFixtures";
 
@@ -83,6 +84,8 @@ export async function mockApi(page: Page): Promise<MockApi> {
         return json(route, { draft });
       }
       if (path === "/healthz") return json(route, { status: "ok", components: {} });
+      const programsOrWorkflows = programsAndWorkflowsRoute(path, method);
+      if (programsOrWorkflows !== undefined) return json(route, programsOrWorkflows);
       const chatMemory = chatMemoryResponse(path, method);
       if (chatMemory !== undefined) return json(route, chatMemory);
       // Anything else the pages touch on the way: an empty but valid answer.

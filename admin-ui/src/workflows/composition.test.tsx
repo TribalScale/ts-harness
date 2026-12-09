@@ -203,13 +203,13 @@ describe("builder join toggle", () => {
 
     const toggle = await screen.findByLabelText("Wait for children");
     await userEvent.click(toggle);
-    const stages = screen.getByRole("list", { name: "Workflow stages" });
-    await waitFor(() => expect(within(stages).getByText(/join_fork/)).toBeInTheDocument());
+    const stages = screen.getByRole("list", { name: "Steps in this workflow" });
+    await waitFor(() => expect(within(stages).getByText(/join fork/i)).toBeInTheDocument());
     const json = () => (screen.getByLabelText("Current definition JSON") as HTMLTextAreaElement).value;
     expect(json()).toContain("$prior.fork.output.children");
 
     await userEvent.click(screen.getByLabelText("Wait for children"));
-    await waitFor(() => expect(within(stages).queryByText(/join_fork/)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(stages).queryByText(/join fork/i)).not.toBeInTheDocument());
     expect(json()).not.toContain("join_fork");
   });
 });

@@ -1,3 +1,4 @@
+import { ReadOnlyWorkflowInspector } from "./ReadOnlyInspectors";
 import { useEffect, useState } from "react";
 import { ChildWorkflowSection, FragmentIncludeSection, type ChildJoinState } from "./CompositionSections";
 import { findChildJoin, isFragmentStage } from "./graph";
@@ -170,6 +171,8 @@ export function WorkflowInspector({
     const timeout = join.wait_external?.timeout_seconds;
     return { enabled: true, timeoutSeconds: timeout === undefined ? undefined : Number(timeout) };
   }
+
+  if (readOnly) return <ReadOnlyWorkflowInspector definition={definition} selectedStage={selectedStage} />;
 
   return (
     <aside className="workflow-inspector" aria-label="Workflow inspector">

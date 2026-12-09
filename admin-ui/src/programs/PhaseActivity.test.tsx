@@ -131,7 +131,7 @@ it("shows the stage's own steps and the work orders it started", async () => {
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   expect(
-    within(screen.getByRole("list", { name: "WO-003 steps" })).getByText("QA"),
+    within(screen.getByRole("list", { name: "WO-003 steps" })).getByText("Test it (QA)"),
   ).toBeInTheDocument();
 });
 
@@ -184,7 +184,7 @@ it("approves a pending gate from the stage panel", async () => {
     />,
   );
 
-  expect(screen.getByText("waiting for approval")).toBeInTheDocument();
+  expect(screen.getByText("Waiting for approval")).toBeInTheDocument();
   expect(
     screen.queryByRole("heading", { name: /Work orders/ }),
   ).not.toBeInTheDocument();

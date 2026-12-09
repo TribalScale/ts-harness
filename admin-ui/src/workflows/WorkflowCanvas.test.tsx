@@ -73,10 +73,10 @@ it("renders accessible stage list and supports toolbar node creation", async () 
     />
   );
 
-  expect(screen.getByRole("list", { name: /workflow stages/i })).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: /steps in this workflow/i })).toBeInTheDocument();
   expect(document.querySelectorAll('[data-handlepos="left"]').length).toBeGreaterThan(0);
   expect(document.querySelectorAll('[data-handlepos="right"]').length).toBeGreaterThan(0);
-  expect(screen.getByRole("button", { name: /draft_plan task/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /draft plan.*step/i })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /^add gate$/i }));
 

@@ -5,6 +5,10 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyPanel } from "../components/EmptyPanel";
 import { PageState } from "../components/PageState";
 import { SplitView } from "../layout/SplitView";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { BackToList, BuilderFrame, BuilderGrid, builderHeaderClass, ReadOnlyNote, definitionStatusLabel } from "./DefinitionParts";
 import type { ChildJoinState } from "./CompositionSections";
 import {
   addChildJoin,
@@ -562,14 +566,17 @@ export function WorkflowBuilderPage({
     );
   } else {
     detail = (
-      <div className="workflow-builder">
-        <header className="workflow-builder-header">
-          <div>
-            <h2>{currentDefinition.display_name || currentDefinition.workflow_type}</h2>
-            <p className="muted">
-              {status || "draft"} · {currentDefinition.workflow_type} · {currentDefinition.definition_version}
-            </p>
-          </div>
+      <BuilderFrame>
+        <BackToList label="All workflows" onBack={() => guardedNavigate({ kind: "library" })} />
+        <header className={builderHeaderClass()}>
+          <Stack gap={1}>
+            <Heading level={2}>{currentDefinition.display_name || currentDefinition.workflow_type}</Heading>
+            <Text type="supporting">
+              <span title={currentDefinition.workflow_type}>
+                {definitionStatusLabel(status)} · version {currentDefinition.definition_version}
+              </span>
+            </Text>
+          </Stack>
           <div className="program-actions">
             {!readOnly && (
               <>
@@ -595,6 +602,20 @@ export function WorkflowBuilderPage({
             )}
           </div>
         </header>
+        {readOnly && (
+          <ReadOnlyNote
+            status={status}
+            busy={busy === "clone"}
+            onDuplicate={() =>
+              void cloneWorkflow({
+                workflow_type: currentDefinition.workflow_type,
+                display_name: currentDefinition.display_name,
+                definition_version: currentDefinition.definition_version,
+                status: status || "built_in",
+              } as WorkflowDefinitionSummary)
+            }
+          />
+        )}
         {conflict && (
           <div className="warning" role="alert">
             Conflict: {conflict}. Reload the draft before saving again.
@@ -622,7 +643,7 @@ export function WorkflowBuilderPage({
             if (stageId) setSelectedStageId(stageId);
           }}
         />
-        <div className="workflow-builder-grid">
+        <BuilderGrid>
           <WorkflowCanvas
             graph={graph}
             selectedStageId={selectedStageId}
@@ -639,7 +660,7 @@ export function WorkflowBuilderPage({
             onStageChange={updateStage}
             onChildJoinChange={updateChildJoin}
           />
-        </div>
+        </BuilderGrid>
         <ConfirmDialog
           open={confirmActivate}
           title="Activate draft?"
@@ -654,7 +675,7 @@ export function WorkflowBuilderPage({
           definition={currentDefinition}
           onClose={() => setStartOpen(false)}
         />
-      </div>
+      </BuilderFrame>
     );
   }
 

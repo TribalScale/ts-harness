@@ -212,7 +212,8 @@ it("renders compact distinguishable program rows, the current stage's activity a
 
   expect((await screen.findAllByText("checkers")).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/implement/i).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/57249723/)).toHaveLength(2);
+  // Raw ids stay out of the list and header (they are copyable under Details).
+  expect(screen.queryAllByText(/57249723/)).toHaveLength(0);
   expect(screen.getByRole("tab", { name: /overview/i })).toBeInTheDocument();
   expect(
     screen.getByRole("tab", { name: /artifacts \(2\)/i }),
@@ -616,6 +617,8 @@ it("shows pinned program/workflow definition links from the status payload", asy
 
   renderPage(<ProgramsPage programId={programId} onSelect={() => undefined} />);
   await screen.findAllByText("checkers");
+  expect(screen.queryByText(/rev-built-in/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /details/i }));
 
   expect(screen.getByLabelText(/pinned program definition/i)).toHaveTextContent(
     /software_delivery@1\.0\.0/,
@@ -628,7 +631,9 @@ it("shows pinned program/workflow definition links from the status payload", asy
       name: /implement: implement_delivery@1\.0\.0/i,
     }),
   ).toHaveAttribute("href", "#/workflows/implement_delivery");
-  expect(screen.getByText(/full topology/i)).toBeInTheDocument();
+  expect(screen.getByText("rev-built-in")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy program id" })).toBeInTheDocument();
+  expect(screen.getByText(/all phases and paths/i)).toBeInTheDocument();
 });
 
 it("surfaces a list error instead of a false empty state", async () => {
@@ -741,10 +746,10 @@ it("shows portfolio columns for root programs", async () => {
   renderPage(<ProgramsPage onSelect={() => undefined} />);
 
   expect(
-    await screen.findByText("Owner alice@example.com"),
+    await screen.findByText(/Implement · Alice · Project PROJ · 3 child programs/),
   ).toBeInTheDocument();
-  expect(screen.getByText("3 child programs")).toBeInTheDocument();
-  expect(screen.getByText("Waiting on external for 2h")).toBeInTheDocument();
+  expect(screen.queryByText(/alice@example.com/)).not.toBeInTheDocument();
+  expect(screen.getByText("Waiting on another system for 2 h")).toBeInTheDocument();
   expect(screen.getByText("Escalated")).toBeInTheDocument();
   expect(
     screen.getByText("Next: review and merge or cancel pr"),
@@ -763,13 +768,11 @@ it("applies portfolio filters to the list request", async () => {
   renderPage(<ProgramsPage onSelect={() => undefined} />);
   await screen.findAllByText("checkers");
 
-  await userEvent.selectOptions(
-    screen.getByLabelText("Filter by status"),
-    "blocked",
-  );
-  await userEvent.type(screen.getByLabelText("Filter by phase"), "implement");
-  await userEvent.type(screen.getByLabelText("Filter by owner"), "alice");
-  await userEvent.type(screen.getByLabelText("Waiting more than hours"), "24");
+  await userEvent.click(screen.getByRole("combobox", { name: /status/i }));
+  await userEvent.click(await screen.findByRole("option", { name: "Blocked" }));
+  await userEvent.type(screen.getByLabelText("Phase"), "implement");
+  await userEvent.type(screen.getByLabelText("Started by"), "alice");
+  await userEvent.type(screen.getByLabelText(/waiting over/i), "24");
   await userEvent.click(screen.getByRole("button", { name: /apply filters/i }));
 
   await waitFor(() =>
@@ -886,8 +889,8 @@ it("builds portfolio URLs and formats wait ages", () => {
     portfolioUrl({ status: "", phase: " ", owner: "", waitingHours: "0" }),
   ).toBe(LIST_URL);
   expect(formatAge(undefined)).toBeUndefined();
-  expect(formatAge(90)).toBe("2m");
-  expect(formatAge(3 * 86400)).toBe("3d");
+  expect(formatAge(90)).toBe("2 min");
+  expect(formatAge(3 * 86400)).toBe("3 days");
 });
 
 it("shows the visibility pill and limits actions to the viewer's access level", async () => {
@@ -980,7 +983,7 @@ it("opens the share dialog for program admins", async () => {
   ).toBeInTheDocument();
 });
 
-it("warns when the program's team reached its LLM budget and shows the program's budget", async () => {
+it("warns when the program's team reached its budget and shows the program's budget", async () => {
   mockFetch((url) => {
     if (url === LIST_URL) return jsonResponse(programList());
     if (url === `/admin/programs/${encodeURIComponent(programId)}/status`)
@@ -1020,14 +1023,14 @@ it("warns when the program's team reached its LLM budget and shows the program's
   renderPage(<ProgramsPage programId={programId} onSelect={() => undefined} />);
 
   const banner = (
-    await screen.findByText("Web reached its monthly LLM budget")
+    await screen.findByText("Web reached its monthly budget")
   ).closest(".budget-banner") as HTMLElement;
   expect(banner).toHaveAttribute("role", "status");
   expect(banner).toHaveTextContent("(2 waiting)");
   expect(
     within(banner).getByRole("link", { name: "Open budgets" }),
   ).toHaveAttribute("href", "#/system/budgets");
-  const card = screen.getByRole("region", { name: "Program LLM budget" });
+  const card = screen.getByRole("region", { name: "Program spending" });
   expect(card).toHaveTextContent("Spent 12.50 USD of 50.00 USD");
   expect(
     within(card).getByRole("button", { name: "Change budget" }),
@@ -1118,7 +1121,41 @@ it("offers neither Advance nor Continue on a program that finished for good", as
   expect(
     within(actions).queryByRole("button", { name: /Continue to/ }),
   ).toBeNull();
-  expect(screen.getAllByText("succeeded").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Done").length).toBeGreaterThan(0);
+  // A finished program cannot be cancelled, so there is no Cancel button to misread.
+  expect(within(actions).queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+it("keeps Cancel secondary and behind a confirmation while the program runs", async () => {
+  mockFetch((url) => {
+    if (url === LIST_URL) return jsonResponse(programList());
+    if (url === `/admin/programs/${encodeURIComponent(programId)}/status`) return jsonResponse(programStatus());
+    if (url.includes("/phases/")) return jsonResponse(phaseActivity());
+    throw new Error(`Unexpected URL ${url}`);
+  });
+  renderPage(<ProgramsPage programId={programId} onSelect={() => undefined} />);
+  const actions = await screen.findByRole("group", { name: "Program actions" });
+  const cancel = within(actions).getByRole("button", { name: "Cancel" });
+  expect(cancel.className).not.toMatch(/destructive/);
+  await userEvent.click(cancel);
+  expect(screen.getByRole("dialog", { name: /cancel program/i })).toBeInTheDocument();
+});
+
+it("names the program and its tickets in the header, not the definition hash", async () => {
+  mockFetch((url) => {
+    if (url === LIST_URL) return jsonResponse({ programs: [{ ...programList().programs[0], display_name: "implement PROJ-12" }] });
+    if (url === `/admin/programs/${encodeURIComponent(programId)}/status`) {
+      return jsonResponse({ ...programStatus(), summary: "implement PROJ-12", artifacts: { jira_issue_key: "PROJ-12" } });
+    }
+    if (url.includes("/phases/")) return jsonResponse(phaseActivity());
+    throw new Error(`Unexpected URL ${url}`);
+  });
+  renderPage(<ProgramsPage programId={programId} onSelect={() => undefined} />);
+  const header = await screen.findByRole("region", { name: "Program detail header" });
+  expect(within(header).getByRole("heading", { name: "implement PROJ-12" })).toBeInTheDocument();
+  expect(within(header).getByLabelText("Tickets")).toHaveTextContent("Ticket PROJ-12");
+  expect(header).not.toHaveTextContent("software_delivery@1.0.0");
+  expect(header).not.toHaveTextContent("rev-built-in");
 });
 
 it("names phases like the chat offer and only reads ended_at_phase on succeeded programs", () => {

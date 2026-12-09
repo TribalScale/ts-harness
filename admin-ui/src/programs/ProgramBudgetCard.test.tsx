@@ -62,7 +62,7 @@ describe("ProgramBudgetCard", () => {
 
   it("shows spend against the budget and what happens at 100%", () => {
     renderPage(<ProgramBudgetCard programId="p-1" budget={budget()} onSaved={() => undefined} />);
-    const card = screen.getByRole("region", { name: "Program LLM budget" });
+    const card = screen.getByRole("region", { name: "Program spending" });
     expect(card).toHaveTextContent("Spent 85.00 USD of 100.00 USD");
     expect(card).toHaveTextContent("40.00 USD this month.");
     expect(card).toHaveTextContent("Default for every program.");
@@ -78,7 +78,7 @@ describe("ProgramBudgetCard", () => {
         onSaved={() => undefined}
       />,
     );
-    const card = screen.getByRole("region", { name: "Program LLM budget" });
+    const card = screen.getByRole("region", { name: "Program spending" });
     expect(card).toHaveTextContent("Budget reached: new coding jobs for its tickets wait (2 waiting).");
     expect(card).toHaveTextContent("Set for this program by lead@acme.test.");
     expect(within(card).queryByRole("button")).not.toBeInTheDocument();
@@ -88,7 +88,7 @@ describe("ProgramBudgetCard", () => {
     renderPage(
       <ProgramBudgetCard programId="p-1" budget={budget({ status: "none", source: "none", budget_usd: 0, percent: null })} onSaved={() => undefined} />,
     );
-    expect(screen.getByRole("region", { name: "Program LLM budget" })).toHaveTextContent("No budget. Spent 85.00 USD (40.00 USD this month).");
+    expect(screen.getByRole("region", { name: "Program spending" })).toHaveTextContent("No budget. Spent 85.00 USD (40.00 USD this month).");
   });
 
   it("sets the program's budget with a reason", async () => {

@@ -65,7 +65,7 @@ it("loads draft, active, and built-in workflow definitions with actions", async 
   expect(onSelect).toHaveBeenCalledWith({ kind: "draft", draftId: "draft-1" });
 
   await userEvent.click(screen.getByRole("tab", { name: /built-ins/i }));
-  await userEvent.click(screen.getByRole("button", { name: /^clone jira_from_prd$/i }));
+  await userEvent.click(screen.getByRole("button", { name: /^duplicate jira_from_prd$/i }));
   expect(onClone).toHaveBeenCalledWith(
     expect.objectContaining({ workflow_type: "jira_from_prd", status: "built_in" })
   );

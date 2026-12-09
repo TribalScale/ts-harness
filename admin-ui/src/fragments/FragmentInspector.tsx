@@ -1,3 +1,4 @@
+import { ReadOnlyFragmentInspector } from "../workflows/ReadOnlyInspectors";
 import { useEffect, useState } from "react";
 import type { FragmentDefinition, FragmentInput, FragmentParam, WorkflowStage } from "../workflows/types";
 
@@ -53,6 +54,8 @@ export function FragmentInspector({
     delete next[name];
     return next;
   }
+
+  if (readOnly) return <ReadOnlyFragmentInspector definition={definition} selectedStage={selectedStage} />;
 
   return (
     <aside className="workflow-inspector" aria-label="Fragment inspector">

@@ -16,7 +16,10 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { apiFetch } from "../api/client";
+import { stepLabel } from "../programs/programFormat";
+import { CanvasGrid, FlowBox, OutlinePanel, READABLE_FIT, StepOutline, nodeStyles } from "./DefinitionParts";
 import { WorkflowToolbar } from "./WorkflowToolbar";
 import { nodeTypeForStage, type WorkflowEdge, type WorkflowGraph, type WorkflowNode, type WorkflowNodeData } from "./graph";
 import type { FragmentDefinition, FragmentSummary } from "./types";
@@ -43,16 +46,39 @@ function childType(data: WorkflowNodeData): string {
   return String(data.barrier.workflow_type || "");
 }
 
+const BADGE_WORDS: Record<string, string> = {
+  task: "Step",
+  gate: "Needs approval",
+  wait: "Waits for an event",
+  barrier: "Waits for others",
+  children: "Starts child workflows",
+  fragment: "Fragment",
+  expand: "Plans more steps",
+  compensate: "Undo on cancel",
+};
+
+/** "Needs approval · dev-agent": what a stage is and who runs it. */
+export function stageFacts(data: WorkflowNodeData): string {
+  const badge = nodeBadge(data);
+  const parts = [BADGE_WORDS[badge] || badge];
+  const child = childType(data);
+  if (child) parts.push(`starts ${child}`);
+  if (data.agent_id) parts.push(String(data.agent_id));
+  return parts.join(" · ");
+}
+
 function StageNode({ data }: NodeProps<WorkflowNode>) {
   const badge = nodeBadge(data);
   const child = childType(data);
+  const props = stylex.props(nodeStyles.card, badge === "gate" && nodeStyles.warn);
   return (
-    <div className={`workflow-node ${badge === "gate" ? "workflow-node-gate" : ""}`}>
+    <div {...props} className={`workflow-node ${badge === "gate" ? "workflow-node-gate" : ""} ${props.className || ""}`}>
       <Handle type="target" position={Position.Left} />
-      <strong>{data.name}</strong>
-      <span>{badge}</span>
+      <strong {...stylex.props(nodeStyles.title)}>{stepLabel(data.name)}</strong>
+      <span {...stylex.props(nodeStyles.id)}>{data.name}</span>
+      <span {...stylex.props(nodeStyles.meta)}>{badge}</span>
       {child && <span className="workflow-node-child">→ {child}</span>}
-      {data.agent_id && <small>{data.agent_id}</small>}
+      {data.agent_id && <small {...stylex.props(nodeStyles.meta)}>{data.agent_id}</small>}
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -299,10 +325,10 @@ export function WorkflowCanvas({
           onInsertFragment={insertFragment}
           onDuplicate={duplicateSelected}
           onDelete={deleteSelected}
-          onFitView={() => flow?.fitView()}
+          onFitView={() => flow?.fitView(READABLE_FIT)}
         />
-        <div className="workflow-canvas-grid">
-          <div className="workflow-flow" aria-label="Visual workflow graph">
+        <CanvasGrid legacyClass="workflow-canvas-grid">
+          <FlowBox label="Visual workflow graph">
             <ReactFlow
               nodes={graph.nodes.map((node) => ({ ...node, selected: node.id === selectedStageId }))}
               edges={graph.edges}
@@ -314,27 +340,26 @@ export function WorkflowCanvas({
               onNodeClick={(_, node) => onSelectStage(node.id)}
               onPaneClick={() => onSelectStage(undefined)}
               fitView
+              fitViewOptions={READABLE_FIT}
+              minZoom={0.3}
             >
               <Background />
               <Controls />
             </ReactFlow>
-          </div>
-          <aside className="workflow-stage-list">
-            <h3>Stages</h3>
-            <ul aria-label="Workflow stages">
-              {graph.nodes.map((node) => (
-                <li key={node.id}>
-                  <button
-                    className={node.id === selectedStageId ? "selected" : ""}
-                    onClick={() => onSelectStage(node.id)}
-                  >
-                    {node.data.name} {nodeBadge(node.data)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </aside>
-        </div>
+          </FlowBox>
+          <OutlinePanel>
+            <StepOutline
+              title="Steps in this workflow"
+              items={graph.nodes.map((node) => ({
+                id: node.id,
+                name: stepLabel(String(node.data.name)),
+                detail: stageFacts(node.data),
+              }))}
+              selectedId={selectedStageId}
+              onSelect={(id) => onSelectStage(id)}
+            />
+          </OutlinePanel>
+        </CanvasGrid>
       </section>
     </ReactFlowProvider>
   );

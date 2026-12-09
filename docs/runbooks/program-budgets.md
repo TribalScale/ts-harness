@@ -45,7 +45,7 @@ After a config change, restart the runtime; the job applies it within
 
 ## Set a program's budget
 
-Open the program in the admin UI. The **LLM budget** box shows the spend so
+Open the program in the admin UI. The **Spending** box shows the spend so
 far, this month's spend, the budget and where it comes from (this program or
 the default), and what happens at 100%. **Set budget** (or **Change budget**)
 asks for:

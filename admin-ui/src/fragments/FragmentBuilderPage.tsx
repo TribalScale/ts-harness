@@ -5,6 +5,11 @@ import { Button } from "../components/Button";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { PageState } from "../components/PageState";
 import { SplitView } from "../layout/SplitView";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Stack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
+import { EmptyPanel } from "../components/EmptyPanel";
+import { BackToList, BuilderFrame, BuilderGrid, builderHeaderClass, ReadOnlyNote, definitionStatusLabel } from "../workflows/DefinitionParts";
 import { definitionToGraph, detectClientGraphIssues, graphToDefinition, updateStageInGraph, type WorkflowGraph } from "../workflows/graph";
 import type {
   FragmentDefinition,
@@ -263,7 +268,7 @@ export function FragmentBuilderPage({
 
   let detail;
   if (route.kind === "library") {
-    detail = <div className="empty">Select a fragment or create a draft.</div>;
+    detail = <EmptyPanel title="Select a fragment" description="Pick one from the list, or create a draft." />;
   } else if (loading || !current || !graph) {
     detail = error ? (
       <PageState kind="error" title="Could not load fragment" detail={error} />
@@ -272,14 +277,17 @@ export function FragmentBuilderPage({
     );
   } else {
     detail = (
-      <div className="workflow-builder">
-        <header className="workflow-builder-header">
-          <div>
-            <h2>{current.display_name || current.fragment_id}</h2>
-            <p className="muted">
-              {status} · {current.fragment_id} · {current.definition_version}
-            </p>
-          </div>
+      <BuilderFrame>
+        <BackToList label="All fragments" onBack={() => onNavigate({ kind: "library" })} />
+        <header className={builderHeaderClass()}>
+          <Stack gap={1}>
+            <Heading level={2}>{current.display_name || current.fragment_id}</Heading>
+            <Text type="supporting">
+              <span title={current.fragment_id}>
+                {definitionStatusLabel(status)} · version {current.definition_version}
+              </span>
+            </Text>
+          </Stack>
           <div className="program-actions">
             {!readOnly && (
               <>
@@ -301,6 +309,18 @@ export function FragmentBuilderPage({
             )}
           </div>
         </header>
+        {readOnly && status !== "draft" && (
+          <ReadOnlyNote
+            status={status}
+            description={
+              status === "built_in"
+                ? undefined
+                : canEdit
+                  ? "Start a new version draft to change it. Workflows pinned to this version are not affected."
+                  : "Changing it needs edit access."
+            }
+          />
+        )}
         {error && (
           <div className="error" role="alert">
             {error}
@@ -312,7 +332,7 @@ export function FragmentBuilderPage({
           canFocusPath={(path) => Boolean(stageFromPath(current, path))}
           onFocusPath={(path) => setSelectedStageId(stageFromPath(current, path))}
         />
-        <div className="workflow-builder-grid">
+        <BuilderGrid>
           <WorkflowCanvas
             graph={graph}
             selectedStageId={selectedStageId}
@@ -328,7 +348,7 @@ export function FragmentBuilderPage({
             onChange={updateDefinition}
             onStageChange={updateStage}
           />
-        </div>
+        </BuilderGrid>
         <ConfirmDialog
           open={confirmActivate}
           title="Activate fragment?"
@@ -338,7 +358,7 @@ export function FragmentBuilderPage({
           onCancel={() => setConfirmActivate(false)}
           onConfirm={() => void activate()}
         />
-      </div>
+      </BuilderFrame>
     );
   }
 

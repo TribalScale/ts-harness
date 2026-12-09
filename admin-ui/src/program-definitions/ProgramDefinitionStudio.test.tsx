@@ -126,8 +126,12 @@ it("loads a built-in program map and drills into a workflow", async () => {
   );
 
   expect(await screen.findByRole("heading", { name: "Software delivery" })).toBeInTheDocument();
-  expect(screen.getByText(/read-only map/i)).toBeInTheDocument();
-  expect(screen.getByRole("list", { name: /program nodes/i })).toBeInTheDocument();
+  expect(screen.getByText(/built-in, read only/i)).toBeInTheDocument();
+  // Read only without the clutter: no disabled edit buttons, and a way to make an editable copy.
+  expect(screen.queryByRole("button", { name: "Add node" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Duplicate" })).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: /phases in this program/i })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: /open workflow/i }));
   expect(onNavigateWorkflow).toHaveBeenCalledWith({

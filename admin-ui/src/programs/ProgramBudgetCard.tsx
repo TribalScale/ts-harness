@@ -80,7 +80,7 @@ function SetBudgetDialog({
     >
       {open && (
         <section aria-label="Set program budget">
-          <h2 id={titleId}>Program LLM budget</h2>
+          <h2 id={titleId}>Program budget</h2>
           <p className="muted">
             Spent {money(budget.spent_usd, budget.currency)} so far. Leave the amount empty to use the default for every
             program.
@@ -139,7 +139,10 @@ export function spendSplit(budget: ProgramOwnBudget): string {
   return `Model ${model} · compute ${compute} (${counts}).`;
 }
 
-/** Spend against the program's own LLM budget, what happens at 100%, and a way to change it. */
+/**
+ * Spending: what the program has spent (model and compute, when both are known) against its
+ * own budget, what happens at 100%, and a way to change it.
+ */
 export function ProgramBudgetCard({
   programId,
   budget,
@@ -156,8 +159,8 @@ export function ProgramBudgetCard({
   const split = spendSplit(budget);
 
   return (
-    <section className="callout program-budget" aria-label="Program LLM budget">
-      <strong>LLM budget</strong>
+    <section className="callout program-budget" aria-label="Program spending">
+      <strong>Spending</strong>
       {budget.status === "none" ? (
         <p>
           No budget. Spent {spent} ({month} this month).

@@ -212,7 +212,10 @@ it("does not let built-in programs change inherit toggles", async () => {
     />
   );
 
-  expect(screen.getByLabelText("Repo allowlist custom")).toBeDisabledControl();
+  // Built-ins show their settings as text, not as a form of disabled controls.
+  expect(screen.queryByLabelText("Repo allowlist custom")).not.toBeInTheDocument();
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
+  expect(screen.getByRole("region", { name: "Jira defaults" })).toHaveTextContent("Repo allowlist");
   expect(screen.getByRole("link", { name: "Edit tenant defaults in Settings" })).toHaveAttribute(
     "href",
     "#/system/settings"
