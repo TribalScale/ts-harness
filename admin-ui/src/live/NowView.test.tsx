@@ -131,7 +131,7 @@ describe("Live Now tab", () => {
     expect(within(row("PROJ-56")).getByText("Waiting for you")).toBeInTheDocument();
     expect(within(row("PROJ-52")).getByText("Going in circles")).toBeInTheDocument();
     expect(within(row("PROJ-60")).getByText("On track")).toBeInTheDocument();
-    expect(within(row("PROJ-45")).getByText("Queued", { selector: ".now-health" })).toBeInTheDocument();
+    expect(within(row("PROJ-45")).getByText("Queued", { selector: '[data-testid="now-health"] *' })).toBeInTheDocument();
     // The five-step bar names the current step as its text equivalent.
     const progress = within(row("PROJ-60")).getByRole("list", { name: "Progress: step 2 of 5, Testing" });
     expect(within(progress).getByText("Testing").closest("li")).toHaveAttribute("aria-current", "step");
@@ -140,9 +140,9 @@ describe("Live Now tab", () => {
     expect(within(row("PROJ-60")).getByText("11 m 00 s in this step")).toBeInTheDocument();
     expect(within(row("PROJ-60")).getByText("1 h 02 m in total")).toBeInTheDocument();
     // A long wait for a person looks urgent.
-    expect(within(row("PROJ-56")).getByText("2 h 10 m waiting")).toHaveClass("now-urgent");
+    expect(within(row("PROJ-56")).getByText("2 h 10 m waiting")).toHaveAttribute("data-urgent", "true");
     expect(within(row("PROJ-56")).getByRole("link", { name: "Decide" })).toHaveAttribute("href", "#/inbox/stuck_step/t56");
-    expect(within(row("PROJ-45")).getByText("Queued", { selector: ".now-in-step" })).toBeInTheDocument();
+    expect(within(row("PROJ-45")).getByText("Queued", { selector: '[data-testid="now-in-step"]' })).toBeInTheDocument();
     // No raw terminal output on the collapsed row.
     expect(screen.queryByText(/lane\.test\.ts/)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("OpenCode");
@@ -157,7 +157,7 @@ describe("Live Now tab", () => {
     expect(within(filters).getByRole("button", { name: "All 4" })).toHaveAttribute("aria-pressed", "true");
     await user.click(within(filters).getByRole("button", { name: "Needs attention 2" }));
     const rows = within(screen.getByRole("list", { name: "Tickets" })).getAllByRole("article");
-    expect(rows.map((r) => r.querySelector(".now-key")?.textContent)).toEqual(["PROJ-56", "PROJ-52"]);
+    expect(rows.map((r) => r.querySelector('[data-testid="now-key"]')?.textContent)).toEqual(["PROJ-56", "PROJ-52"]);
     await user.click(within(filters).getByRole("button", { name: "On track 1" }));
     expect(within(screen.getByRole("list", { name: "Tickets" })).getAllByRole("article")).toHaveLength(1);
     await user.click(within(filters).getByRole("button", { name: "Queued 1" }));
@@ -271,7 +271,7 @@ describe("Live Now tab", () => {
     expect(within(actions).getByRole("button", { name: "Details" })).toBeInTheDocument();
     // The waiting ticket's decision is a full-width primary action once opened.
     await user.click(screen.getByRole("button", { name: /PROJ-56/ }));
-    expect(screen.getByRole("link", { name: "Decide" })).toHaveClass("now-cta-wide");
+    expect(screen.getByRole("link", { name: "Decide" })).toHaveAttribute("data-wide", "true");
   });
 
   it("strips terminal codes", () => {

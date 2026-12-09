@@ -407,8 +407,8 @@ it("never presents a pending skill draft as a success status", async () => {
   renderPage(<StatefulInbox />);
 
   const row = await screen.findByRole("button", { name: /Skill draft/ });
-  expect(row.querySelector(".ibx-badge")).toHaveTextContent("Suggested");
-  expect(row.querySelector(".ibx-tone-green")).toBeNull();
+  expect(within(row).getByText("Suggested")).toBeInTheDocument();
+  expect(row.querySelector('[data-variant="success"]')).toBeNull();
   const suggestions = screen.getByRole("list", { name: "Suggestions · no rush" });
   expect(within(suggestions).getByRole("button", { name: /Skill draft/ })).toBe(row);
 });
@@ -668,7 +668,7 @@ it("on a phone, an item opens as its own screen with the decision pinned at the 
   await userEvent.click(await screen.findByRole("button", { name: /Finalize code review/ }));
   const detail = await screen.findByRole("region", { name: /Stuck step detail/ });
   expect(screen.queryByRole("region", { name: "Inbox items" })).not.toBeInTheDocument();
-  const pinned = container.querySelector(".detail-actions.ibx-pinned") as HTMLElement;
+  const pinned = container.querySelector('[aria-label="Item actions"][data-pinned="true"]') as HTMLElement;
   expect(pinned).toBeInTheDocument();
   expect(within(pinned).getByRole("button", { name: "Revise again" })).toBeInTheDocument();
   expect(within(pinned).getByRole("button", { name: "Accept as is" })).toBeInTheDocument();
@@ -912,7 +912,7 @@ it("keeps approval actions in a sticky detail footer", async () => {
     target: { scrollTop: 1000 },
   });
 
-  const footer = container.querySelector(".detail-actions");
+  const footer = container.querySelector('[aria-label="Item actions"]');
   expect(footer).toBeInTheDocument();
   expect(footer).toHaveAttribute("aria-label", "Item actions");
   expect(within(footer as HTMLElement).getByRole("button", { name: "Reject" })).toBeInTheDocument();
@@ -1051,8 +1051,8 @@ it("shows an improvement proposal's diff, evidence and replay, and promotes it",
   expect(await screen.findByRole("button", { name: /Improvements 1/ })).toBeInTheDocument();
   expect(await screen.findByLabelText("Diff")).toHaveTextContent("+- retries");
   expect(screen.getByText("no unit test for the retry")).toBeInTheDocument();
-  expect(screen.getByLabelText("Replay scores")).toHaveTextContent("candidate80% (4/5)");
-  expect(screen.getByLabelText("Variant against control")).toHaveTextContent("control863%");
+  expect(screen.getByRole("table", { name: "Replay scores" })).toHaveTextContent("candidate80% (4/5)");
+  expect(screen.getByRole("table", { name: "Variant against control" })).toHaveTextContent("control863%");
   await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
   await waitFor(() =>
     expect(posted).toEqual([{ url: "/admin/improvements/12/decision", body: '{"action":"approve","reason":""}' }]),

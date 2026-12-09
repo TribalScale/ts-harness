@@ -1,12 +1,17 @@
 import { Fragment, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
+import { CodeBlock } from "@astryxdesign/core/CodeBlock";
 import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
 import { Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { DetailCard } from "../components/DetailCard";
 import { SkeletonRows } from "../components/LoadingState";
 import { usePhone } from "./usePhone";
 import { CHECK_BADGE, CHECK_WORDS, PROPOSAL_BADGE, PROPOSAL_WORDS, statusWords } from "./liveTabsFormat";
@@ -55,32 +60,38 @@ export function typeLabel(type: string): string {
   return TYPE_LABELS[type] || type.replace(/_/g, " ");
 }
 
+const detailStyles = stylex.create({
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  bulleted: { margin: 0, paddingInlineStart: "1.25rem" },
+  wrap: { overflowWrap: "anywhere" },
+});
+
 function ScoreRow({ label, score }: { label: string; score: ReplayScore }) {
   return (
-    <tr>
-      <td>{label}</td>
-      <td>
+    <TableRow>
+      <TableCell>{label}</TableCell>
+      <TableCell>
         {percent(score.catch_rate)} ({score.caught}/{score.blocks})
-      </td>
-      <td>
+      </TableCell>
+      <TableCell>
         {percent(score.false_block_rate)} ({score.false_blocks}/{score.passes})
-      </td>
-      <td>{percent(score.agreement)}</td>
-    </tr>
+      </TableCell>
+      <TableCell>{percent(score.agreement)}</TableCell>
+    </TableRow>
   );
 }
 
 function SideRow({ label, side }: { label: string; side: CanarySide }) {
   return (
-    <tr>
-      <td>{label}</td>
-      <td>{side.finished}</td>
-      <td>{percent(side.autonomy_rate)}</td>
-      <td>
+    <TableRow>
+      <TableCell>{label}</TableCell>
+      <TableCell>{side.finished}</TableCell>
+      <TableCell>{percent(side.autonomy_rate)}</TableCell>
+      <TableCell>
         {percent(side.problem_rate)} ({side.tickets_with_problems})
-      </td>
-      <td>{dollars(side.cost_median_usd)}</td>
-    </tr>
+      </TableCell>
+      <TableCell>{dollars(side.cost_median_usd)}</TableCell>
+    </TableRow>
   );
 }
 
@@ -91,153 +102,149 @@ export function ProposalDetail({ proposal }: { proposal: ImprovementProposal }) 
   const evaluation = proposal.evaluation;
   const latest = proposal.canary?.latest;
   return (
-    <div className="detail-sections" aria-label="Improvement proposal">
-      <section className="detail-card">
-        <h3>
-          {typeLabel(proposal.type)} · {statusLabel(proposal.status)}
-        </h3>
-        {proposal.summary && <p>{proposal.summary}</p>}
-        <p className="muted">
-          Target: <span className="mono">{proposal.target || "–"}</span> · metric: {proposal.metric || "–"} · cost so far{" "}
+    <VStack gap={3} aria-label="Improvement proposal" role="group">
+      <DetailCard
+        title={
+          <>
+            {typeLabel(proposal.type)} · {statusLabel(proposal.status)}
+          </>
+        }
+      >
+        {proposal.summary && <Text as="p">{proposal.summary}</Text>}
+        <Text as="p" type="supporting">
+          Target: <Text type="code">{proposal.target || "–"}</Text> · metric: {proposal.metric || "–"} · cost so far{" "}
           {dollars(proposal.cost_usd)}
-        </p>
-        {proposal.expected_effect && <p>Expected effect: {proposal.expected_effect}</p>}
-        {proposal.risk && <p>Risk: {proposal.risk}</p>}
-      </section>
-      <section className="detail-card">
-        <h3>Evidence</h3>
-        <p>
-          {evidence.tickets ?? 0} tickets show <span className="mono">{evidence.pattern || proposal.pattern_key}</span>
+        </Text>
+        {proposal.expected_effect && <Text as="p">Expected effect: {proposal.expected_effect}</Text>}
+        {proposal.risk && <Text as="p">Risk: {proposal.risk}</Text>}
+      </DetailCard>
+      <DetailCard title="Evidence">
+        <Text as="p">
+          {evidence.tickets ?? 0} tickets show <Text type="code">{evidence.pattern || proposal.pattern_key}</Text>
           {evidence.digest_id ? ` (${evidence.digest_id})` : ""}
-        </p>
+        </Text>
         {evidence.examples && evidence.examples.length > 0 && (
-          <ul>
+          <VStack as="ul" gap={1} xstyle={detailStyles.bulleted}>
             {evidence.examples.map((text, index) => (
-              <li key={index}>{text}</li>
-            ))}
-          </ul>
-        )}
-        {evidence.refs && evidence.refs.length > 0 && (
-          <ul aria-label="Tickets">
-            {evidence.refs.map((ref, index) => (
-              <li key={index} className="mono">
-                {ref.jira_issue_key || ref.workflow_id}
-                {ref.pr_url ? (
-                  <>
-                    {" "}
-                    <a href={ref.pr_url} target="_blank" rel="noreferrer">
-                      PR
-                    </a>
-                  </>
-                ) : null}
+              <li key={index}>
+                <Text>{text}</Text>
               </li>
             ))}
-          </ul>
+          </VStack>
         )}
-      </section>
+        {evidence.refs && evidence.refs.length > 0 && (
+          <VStack as="ul" gap={1} aria-label="Tickets" xstyle={detailStyles.plainList}>
+            {evidence.refs.map((ref, index) => (
+              <HStack as="li" key={index} gap={2} align="center">
+                <Text type="code">{ref.jira_issue_key || ref.workflow_id}</Text>
+                {ref.pr_url ? (
+                  <Link href={ref.pr_url} target="_blank">
+                    PR
+                  </Link>
+                ) : null}
+              </HStack>
+            ))}
+          </VStack>
+        )}
+      </DetailCard>
       {proposal.type === "needs_design" && (
-        <section className="detail-card">
-          <h3>Off limits for the loop</h3>
-          <p>{change.idea || proposal.summary}</p>
-          <p className="muted">
+        <DetailCard title="Off limits for the loop">
+          <Text as="p">{change.idea || proposal.summary}</Text>
+          <Text as="p" type="supporting">
             It touches {change.off_limits?.match}
             {change.off_limits?.section ? ` (${change.off_limits.section})` : ""}: {change.off_limits?.why}. A person has to
             design this change; the loop will not act on it.
-          </p>
-        </section>
+          </Text>
+        </DetailCard>
       )}
       {change.diff && (
-        <section className="detail-card">
-          <h3>Change</h3>
-          <pre className="mono" aria-label="Diff">
-            {change.diff}
-          </pre>
-        </section>
+        <DetailCard title="Change">
+          <VStack role="group" aria-label="Diff">
+            <CodeBlock code={change.diff} isDiff isWrapped hasLanguageLabel={false} width="100%" size="sm" />
+          </VStack>
+        </DetailCard>
       )}
       {change.setting && (
-        <section className="detail-card">
-          <h3>Setting</h3>
-          <p className="mono">
+        <DetailCard title="Setting">
+          <Text as="p" type="code" xstyle={detailStyles.wrap}>
             {change.setting.name}: {show(change.setting.old)} → {show(change.setting.new)}
-          </p>
-        </section>
+          </Text>
+        </DetailCard>
       )}
       {change.note && (
-        <section className="detail-card">
-          <h3>Knowledge note</h3>
-          <p>
-            <strong>{change.note.title}</strong>
-          </p>
-          <p>{change.note.body}</p>
-        </section>
+        <DetailCard title="Knowledge note">
+          <Text as="p" weight="semibold">
+            {change.note.title}
+          </Text>
+          <Text as="p">{change.note.body}</Text>
+        </DetailCard>
       )}
       {evaluation && (
-        <section className="detail-card">
-          <h3>Offline check</h3>
-          <p>
+        <DetailCard title="Offline check">
+          <Text as="p">
             {evaluation.status === "unavailable" ? "No offline check available" : evaluation.status}
             {evaluation.reason && evaluation.status !== "unavailable" ? `: ${evaluation.reason}` : ""}
             {evaluation.cost_usd ? ` · ${dollars(evaluation.cost_usd)}` : ""}
-          </p>
+          </Text>
           {evaluation.scores && (
-            <table className="metrics-table" aria-label="Replay scores">
-              <thead>
-                <tr>
-                  <th>Reviewer</th>
-                  <th>Catch rate</th>
-                  <th>False blocks</th>
-                  <th>Agreement</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table aria-label="Replay scores" density="compact">
+              <TableHeader>
+                <TableRow>
+                  <TableHeaderCell>Reviewer</TableHeaderCell>
+                  <TableHeaderCell>Catch rate</TableHeaderCell>
+                  <TableHeaderCell>False blocks</TableHeaderCell>
+                  <TableHeaderCell>Agreement</TableHeaderCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 <ScoreRow label="current" score={evaluation.scores.current} />
                 <ScoreRow label="candidate" score={evaluation.scores.candidate} />
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
-        </section>
+        </DetailCard>
       )}
       {latest && (
-        <section className="detail-card">
-          <h3>Canary</h3>
-          <p className="muted">
+        <DetailCard title="Canary">
+          <Text as="p" type="supporting">
             {proposal.canary?.variant} since {proposal.canary?.started_at} · {percent(proposal.canary?.share)} of new
             tickets · checked {latest.checked_at}
-          </p>
-          <table className="metrics-table" aria-label="Variant against control">
-            <thead>
-              <tr>
-                <th />
-                <th>Finished</th>
-                <th>Merged without a person</th>
-                <th>Problems after merge</th>
-                <th>Cost per ticket</th>
-              </tr>
-            </thead>
-            <tbody>
+          </Text>
+          <Table aria-label="Variant against control" density="compact">
+            <TableHeader>
+              <TableRow>
+                <TableHeaderCell>
+                  <VisuallyHidden>Side</VisuallyHidden>
+                </TableHeaderCell>
+                <TableHeaderCell>Finished</TableHeaderCell>
+                <TableHeaderCell>Merged without a person</TableHeaderCell>
+                <TableHeaderCell>Problems after merge</TableHeaderCell>
+                <TableHeaderCell>Cost per ticket</TableHeaderCell>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               <SideRow label="candidate" side={latest.candidate} />
               <SideRow label="control" side={latest.control} />
-            </tbody>
-          </table>
-          {latest.decision && <p>{latest.decision.reason}</p>}
-        </section>
+            </TableBody>
+          </Table>
+          {latest.decision && <Text as="p">{latest.decision.reason}</Text>}
+        </DetailCard>
       )}
       {proposal.promotion && (
-        <section className="detail-card">
-          <h3>Promotion</h3>
+        <DetailCard title="Promotion">
           {proposal.promotion.pr_url ? (
-            <p>
-              <a href={proposal.promotion.pr_url} target="_blank" rel="noreferrer">
+            <Text as="p">
+              <Link href={proposal.promotion.pr_url} target="_blank">
                 Pull request
-              </a>{" "}
+              </Link>{" "}
               opened by the harness (not merged).
-            </p>
+            </Text>
           ) : (
-            <p>Apply it by hand: {proposal.promotion.reason}</p>
+            <Text as="p">Apply it by hand: {proposal.promotion.reason}</Text>
           )}
-        </section>
+        </DetailCard>
       )}
-    </div>
+    </VStack>
   );
 }
 

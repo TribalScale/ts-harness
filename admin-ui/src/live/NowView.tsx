@@ -1,6 +1,33 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import * as stylex from "@stylexjs/stylex";
+
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Grid } from "@astryxdesign/core/Grid";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Link } from "@astryxdesign/core/Link";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import {
+  borderVars,
+  colorVars,
+  focusVars,
+  fontWeightVars,
+  radiusVars,
+  spacingVars,
+  textSizeVars,
+} from "@astryxdesign/core/theme/tokens.stylex";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { apiFetch } from "../api/client";
 import type { LiveFinished, LiveHealth, LiveItem, LiveResponse, StoryEvent, TicketStoryResponse } from "../api/types";
+import { ErrorBanner } from "../components/ErrorBanner";
+import { FilterChip } from "../components/FilterChip";
+import { LoadingState } from "../components/LoadingState";
+import { SectionLabel } from "../components/SectionLabel";
+import { ToneBadge, type BadgeTone } from "../components/ToneBadge";
 import { AmendWorkOrder } from "./AmendWorkOrder";
 import { FileFeed } from "./FileFeed";
 import {
@@ -21,7 +48,7 @@ import {
 } from "./liveFormat";
 import { PauseBadge, PauseButton } from "./PauseControls";
 import { CurrentRunBreakdown, TicketStory, computeTitle, localTime, preciseDuration, useTicketStory } from "./TicketStory";
-import { LoadingState } from "../components/LoadingState";
+import { SegmentBar } from "./TimeBar";
 
 /** Phone layout below this width: compact stacked cards that expand on tap. */
 export const PHONE_QUERY = "(max-width: 640px)";
@@ -49,8 +76,141 @@ const FILTERS: { key: Filter; label: string; match: (health: LiveHealth) => bool
   { key: "queued", label: "Queued", match: (h) => h === "queued" },
 ];
 
+const HEALTH_BADGE: Record<LiveHealth, BadgeTone> = {
+  ok: "success",
+  loop: "warning",
+  paused: "warning",
+  you: "error",
+  queued: "neutral",
+};
+
+const styles = stylex.create({
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  minZero: { minWidth: 0 },
+  // Summary tiles
+  tiles: {
+    gridTemplateColumns: {
+      default: "repeat(auto-fit, minmax(11.25rem, 1fr))",
+      "@media (max-width: 640px)": "repeat(2, minmax(0, 1fr))",
+    },
+  },
+  tileValue: {
+    fontSize: { default: "1.75rem", "@media (max-width: 640px)": "1.375rem" },
+    fontWeight: fontWeightVars["--font-weight-bold"],
+    lineHeight: 1.2,
+  },
+  tileYou: { backgroundColor: colorVars["--color-error-muted"], borderColor: colorVars["--color-border-error"] },
+  tileLoop: { backgroundColor: colorVars["--color-warning-muted"], borderColor: colorVars["--color-border-warning"] },
+  inkYou: { color: colorVars["--color-on-error-muted"] },
+  inkLoop: { color: colorVars["--color-on-warning-muted"] },
+  // Stage bar
+  stages: {
+    display: "grid",
+    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+    gap: spacingVars["--spacing-1"],
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "22.5rem",
+    minWidth: 0,
+    listStyle: "none",
+    margin: 0,
+    padding: 0,
+  },
+  stage: { display: "flex", flexDirection: "column", gap: spacingVars["--spacing-1-5"] },
+  stageBar: { display: "block", height: "0.375rem", borderRadius: radiusVars["--radius-full"], backgroundColor: colorVars["--color-border"] },
+  stageLabel: { fontSize: textSizeVars["--font-size-sm"], color: colorVars["--color-text-secondary"] },
+  stageLabelNow: { fontWeight: fontWeightVars["--font-weight-semibold"], color: colorVars["--color-text-primary"] },
+  slim: {
+    display: "block",
+    width: "100%",
+    height: "0.375rem",
+    overflow: "hidden",
+    borderRadius: radiusVars["--radius-full"],
+    backgroundColor: colorVars["--color-border"],
+  },
+  slimFill: (pct: number) => ({ display: "block", height: "100%", width: `${pct}%`, borderRadius: radiusVars["--radius-full"] }),
+  toneOk: { backgroundColor: colorVars["--color-accent"] },
+  toneWarn: { backgroundColor: colorVars["--color-warning"] },
+  toneYou: { backgroundColor: colorVars["--color-error"] },
+  toneQueued: { backgroundColor: colorVars["--color-icon-secondary"] },
+  // Row
+  rowMain: { paddingBlock: spacingVars["--spacing-4"], paddingInline: spacingVars["--spacing-5"] },
+  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: "17.5rem", minWidth: 0 },
+  urgent: { color: colorVars["--color-text-error"], fontWeight: fontWeightVars["--font-weight-semibold"] },
+  expanded: {
+    borderTopWidth: borderVars["--border-width"],
+    borderTopStyle: "solid",
+    borderTopColor: colorVars["--color-border"],
+    paddingBlock: { default: spacingVars["--spacing-4"], "@media (max-width: 640px)": spacingVars["--spacing-3"] },
+    paddingInline: { default: spacingVars["--spacing-5"], "@media (max-width: 640px)": spacingVars["--spacing-3"] },
+  },
+  col: { flexGrow: 1, flexShrink: 1, flexBasis: "20rem", minWidth: 0 },
+  fullLine: { flexBasis: "100%", width: "100%", minWidth: 0 },
+  reason: {
+    margin: 0,
+    paddingBlock: spacingVars["--spacing-2"],
+    paddingInline: spacingVars["--spacing-2"],
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-warning-muted"],
+    color: colorVars["--color-on-warning-muted"],
+  },
+  output: { whiteSpace: "pre-wrap", wordBreak: "break-word", display: "block" },
+  hint: { margin: 0 },
+  splitCode: { color: colorVars["--color-on-info-muted"] },
+  splitTesting: { color: colorVars["--color-text-warning"] },
+  splitReview: { color: colorVars["--color-text-success"] },
+  splitWaiting: { color: colorVars["--color-text-error"] },
+  actions: {
+    borderTopWidth: borderVars["--border-width"],
+    borderTopStyle: "solid",
+    borderTopColor: colorVars["--color-border"],
+    paddingTop: spacingVars["--spacing-3"],
+  },
+  // Phone head: the whole compact card is the disclosure button.
+  phoneHead: {
+    width: "100%",
+    minHeight: "2.75rem",
+    padding: spacingVars["--spacing-3"],
+    display: "flex",
+    flexDirection: "column",
+    gap: spacingVars["--spacing-1-5"],
+    textAlign: "start",
+    color: colorVars["--color-text-primary"],
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    borderRadius: radiusVars["--radius-container"],
+    cursor: "pointer",
+    font: "inherit",
+    outlineStyle: { default: "none", ":focus-visible": "solid" },
+    outlineWidth: "2px",
+    outlineColor: focusVars["--focus-outline-color"],
+    outlineOffset: "2px",
+  },
+  // Finished lists
+  finishedRow: {
+    paddingBlock: spacingVars["--spacing-2"],
+    paddingInline: spacingVars["--spacing-5"],
+    borderBottomWidth: { default: borderVars["--border-width"], ":last-child": 0 },
+    borderBottomStyle: "solid",
+    borderBottomColor: colorVars["--color-border"],
+  },
+  good: { color: colorVars["--color-text-success"], fontWeight: fontWeightVars["--font-weight-medium"] },
+});
+
+const HEALTH_TONE: Record<LiveHealth, "toneOk" | "toneWarn" | "toneYou" | "toneQueued"> = {
+  ok: "toneOk",
+  loop: "toneWarn",
+  paused: "toneWarn",
+  you: "toneYou",
+  queued: "toneQueued",
+};
+
 function HealthBadge({ health }: { health: LiveHealth }) {
-  return <span className={`now-health now-health-${health}`}>{HEALTH_LABELS[health]}</span>;
+  return (
+    <Text type="inherit" data-testid="now-health">
+      <ToneBadge tone={HEALTH_BADGE[health]} label={HEALTH_LABELS[health]} />
+    </Text>
+  );
 }
 
 /** The five steps with the current one highlighted; its name is the text equivalent. */
@@ -59,19 +219,24 @@ function StageBar({ stage, health, slim = false }: { stage: number; health: Live
   if (slim) {
     const pct = stage >= 0 ? stage * 20 + 15 : 0;
     return (
-      <span className="now-slim" role="img" aria-label={`Progress: ${text}`}>
-        <span className={`now-slim-fill now-tone-${health}`} style={{ width: `${pct}%` }} />
+      <span role="img" aria-label={`Progress: ${text}`} {...stylex.props(styles.slim)}>
+        <span {...stylex.props(styles.slimFill(pct), styles[HEALTH_TONE[health]])} />
       </span>
     );
   }
   return (
-    <ol className="now-stages" aria-label={`Progress: ${text}`}>
+    <ol aria-label={`Progress: ${text}`} {...stylex.props(styles.stages)}>
       {STAGES.map((label, index) => {
         const state = index < stage ? "done" : index === stage ? "now" : "todo";
         return (
-          <li key={label} className={`now-stage now-stage-${state}`} aria-current={state === "now" ? "step" : undefined}>
-            <span className={`now-stage-bar${state === "now" ? ` now-tone-${health}` : ""}`} aria-hidden="true" />
-            <span className="now-stage-label">{label}</span>
+          <li key={label} data-state={state} aria-current={state === "now" ? "step" : undefined} {...stylex.props(styles.stage)}>
+            <span
+              aria-hidden="true"
+              {...stylex.props(styles.stageBar, state === "done" && styles.toneOk, state === "now" && styles[HEALTH_TONE[health]])}
+            />
+            <Text type="inherit" xstyle={[styles.stageLabel, state === "now" && styles.stageLabelNow]}>
+              {label}
+            </Text>
           </li>
         );
       })}
@@ -102,19 +267,14 @@ function PrimaryAction({ item, health, onSeeWhy, panelId, phone }: {
   panelId: string;
   phone: boolean;
 }) {
-  const cls = phone ? "now-cta now-cta-wide" : "now-cta";
+  const shape = { variant: "primary" as const, size: phone ? ("lg" as const) : ("md" as const), width: phone ? "100%" : undefined, "data-wide": phone ? "true" : undefined };
   if (health === "you") {
-    if (item.stuck_task_id) return <a className={cls} href={`#/inbox/stuck_step/${item.stuck_task_id}`}>Decide</a>;
+    if (item.stuck_task_id) return <Button {...shape} label="Decide" href={`#/inbox/stuck_step/${item.stuck_task_id}`} />;
     if (item.current_step === "await_human_merge" && item.pr_url)
-      return <a className={cls} href={item.pr_url} target="_blank" rel="noreferrer">Open pull request</a>;
-    return <a className={cls} href="#/inbox">Decide</a>;
+      return <Button {...shape} label="Open pull request" href={item.pr_url} target="_blank" rel="noreferrer" />;
+    return <Button {...shape} label="Decide" href="#/inbox" />;
   }
-  if (health === "loop" && !phone)
-    return (
-      <button type="button" className={cls} aria-controls={panelId} onClick={onSeeWhy}>
-        See why
-      </button>
-    );
+  if (health === "loop" && !phone) return <Button {...shape} label="See why" aria-controls={panelId} onClick={onSeeWhy} />;
   return null;
 }
 
@@ -136,48 +296,61 @@ function CostLine({ item, story }: { item: LiveItem; story: TicketStoryResponse 
   const runs = (story?.events || []).filter((e) => e.kind === "coding");
   const latest = [...runs].reverse().find((e) => e.model) || runs[runs.length - 1];
   const model = modelLabel(item.coding_job?.model) || latest?.model || "";
-  if (!model && !runs.length) return <p className="now-cost">Not started yet</p>;
+  if (!model && !runs.length) return <Text type="supporting">Not started yet</Text>;
   const modelCost = story ? story.model_cost_usd ?? story.cost_usd : null;
   const compute = story?.compute_runs ? story.compute_cost_usd : null;
   const size = workerSize(latest);
-  return (
-    <p className="now-cost" title={computeTitle(latest?.compute)}>
-      {[
-        model ? `Built with ${model}` : "",
-        modelCost != null ? `model ${money(modelCost)}` : "",
-        compute != null ? `compute ${money(compute)}` : "",
-        size,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    </p>
+  const text = [
+    model ? `Built with ${model}` : "",
+    modelCost != null ? `model ${money(modelCost)}` : "",
+    compute != null ? `compute ${money(compute)}` : "",
+    size,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const hint = computeTitle(latest?.compute);
+  // A native title carries the compute numbers on hover.
+  return hint ? (
+    <span title={hint} {...stylex.props(styles.hint)}>
+      <Text type="supporting">{text}</Text>
+    </span>
+  ) : (
+    <Text type="supporting">{text}</Text>
   );
 }
+
+const SPLIT_INK: Record<string, "splitCode" | "splitTesting" | "splitReview" | "splitWaiting" | undefined> = {
+  code: "splitCode",
+  testing: "splitTesting",
+  review: "splitReview",
+  waiting: "splitWaiting",
+};
 
 function TimeSplit({ story }: { story: TicketStoryResponse | null }) {
   const split = story?.time_split || [];
   return (
-    <section className="now-split" aria-label="Where the time went, by kind of work">
-      <h4>Where the time went</h4>
+    <VStack as="section" gap={1.5} aria-label="Where the time went, by kind of work">
+      <Heading level={4}>Where the time went</Heading>
       {!story && <LoadingState label="Loading time split" size="inline" />}
-      {story && !split.length && <p className="muted">Nothing timed yet.</p>}
+      {story && !split.length && <Text type="supporting">Nothing timed yet.</Text>}
       {split.length > 0 && (
         <>
-          <div className="now-split-bar" aria-hidden="true">
-            {split.map((part) => (
-              <span key={part.key} className={`now-split-${part.key}`} style={{ width: `${Math.max(1, part.share * 100)}%` }} />
-            ))}
-          </div>
-          <ul className="now-split-legend">
-            {split.map((part) => (
-              <li key={part.key} className={`now-split-text-${part.key}`}>
-                {part.label} {Math.round(part.share * 100)}% <span className="muted">({preciseDuration(part.seconds)})</span>
-              </li>
-            ))}
-          </ul>
+          <SegmentBar parts={split.map((part) => ({ key: part.key, category: part.key, share: part.share }))} />
+          <HStack as="ul" gap={3} wrap="wrap" xstyle={styles.plainList}>
+            {split.map((part) => {
+              const ink = SPLIT_INK[part.key];
+              return (
+                <li key={part.key}>
+                  <Text type="supporting" color="primary" xstyle={ink ? styles[ink] : undefined}>
+                    {part.label} {Math.round(part.share * 100)}% <Text type="supporting">({preciseDuration(part.seconds)})</Text>
+                  </Text>
+                </li>
+              );
+            })}
+          </HStack>
         </>
       )}
-    </section>
+    </VStack>
   );
 }
 
@@ -187,14 +360,26 @@ function AttemptSection({ item, health, story }: { item: LiveItem; health: LiveH
   const running = job && (job.status !== "queued" || job.progress);
   const steps = attemptSteps(item.timeline);
   const state = health === "queued" ? "waiting for a free builder" : health === "you" ? "waiting for you" : health === "paused" ? "paused" : "in progress";
+  const stepRow = (key: string, label: string, seconds: number, open: boolean) => (
+    <HStack as="li" key={key} gap={3} hAlign="between">
+      <Text weight={open ? "semibold" : undefined}>{label}</Text>
+      <Text type="supporting" hasTabularNumbers textWrap="nowrap">
+        {preciseDuration(seconds)}
+      </Text>
+    </HStack>
+  );
   return (
-    <section className="now-attempt" aria-label="Current attempt">
+    <VStack as="section" gap={3} aria-label="Current attempt" xstyle={styles.col}>
       {!running && (
-        <h4>
+        <Heading level={4}>
           {health === "queued" && !item.attempt ? "Not started" : `Attempt ${attempt}`} · {state}
-        </h4>
+        </Heading>
       )}
-      {item.health_reason && <p className="now-reason">{item.health_reason}.</p>}
+      {item.health_reason && (
+        <Text as="p" xstyle={styles.reason}>
+          {item.health_reason}.
+        </Text>
+      )}
       {running && (
         <CurrentRunBreakdown
           run={
@@ -216,31 +401,21 @@ function AttemptSection({ item, health, story }: { item: LiveItem; health: LiveH
         />
       )}
       {!running && (
-        <ul className="now-steps">
-          {health === "queued" && (
-            <li className="now-step now-step-open">
-              <span>Waiting for a free builder</span>
-              <span className="now-step-time">{preciseDuration(item.in_step_seconds)}</span>
-            </li>
-          )}
-          {health !== "queued" &&
-            steps.map((step, index) => (
-              <li key={`${step.label}-${index}`} className={step.open ? "now-step now-step-open" : "now-step"}>
-                <span>{step.label}</span>
-                <span className="now-step-time">{preciseDuration(step.seconds)}</span>
-              </li>
-            ))}
-        </ul>
+        <VStack as="ul" gap={1.5} xstyle={styles.plainList}>
+          {health === "queued" && stepRow("queued", "Waiting for a free builder", item.in_step_seconds, true)}
+          {health !== "queued" && steps.map((step, index) => stepRow(`${step.label}-${index}`, step.label, step.seconds, step.open))}
+        </VStack>
       )}
-      <p className="muted now-numbers">{attemptNumbers(item)}</p>
-      {item.program_label && <p className="muted now-numbers">Program: {item.program_label}</p>}
+      <Text type="supporting">{attemptNumbers(item)}</Text>
+      {item.program_label && <Text type="supporting">Program: {item.program_label}</Text>}
       {job?.last_output && (
-        <details className="now-output">
-          <summary>Latest output</summary>
-          <code>{stripAnsi(job.last_output)}</code>
-        </details>
+        <Collapsible defaultIsOpen={false} chevronPosition="start" trigger={<Text type="supporting">Latest output</Text>}>
+          <Text type="code" xstyle={styles.output}>
+            {stripAnsi(job.last_output)}
+          </Text>
+        </Collapsible>
       )}
-    </section>
+    </VStack>
   );
 }
 
@@ -259,6 +434,7 @@ function TicketRow({ item, phone, onChanged }: { item: LiveItem; phone: boolean;
   const title = ticketTitle(item);
   const when = times(item, health);
   const jobId = item.coding_job?.status !== "queued" ? item.coding_job?.id || story.data?.current_run?.job_id : story.data?.current_run?.job_id;
+  const actionSize = phone ? "lg" : "sm";
 
   async function retry() {
     setRetrying(true);
@@ -279,31 +455,25 @@ function TicketRow({ item, phone, onChanged }: { item: LiveItem; phone: boolean;
   const primaryLinks = (
     <>
       {item.pr_url && (
-        <a className="now-action-link" href={item.pr_url} target="_blank" rel="noreferrer">
+        <Link href={item.pr_url} target="_blank" weight="medium">
           Pull request
-        </a>
+        </Link>
       )}
       {item.program_id && (
-        <a className="now-action-link" href={`#/programs/${item.program_id}`}>
+        <Link href={`#/programs/${item.program_id}`} weight="medium">
           Program
-        </a>
+        </Link>
       )}
     </>
   );
   const secondary = (
     <>
-      <button type="button" className="now-action-link link-button" aria-expanded={details} onClick={() => setDetails(!details)}>
-        {details ? "Hide details" : "Details"}
-      </button>
+      <Button variant="ghost" size={actionSize} label={details ? "Hide details" : "Details"} aria-expanded={details} onClick={() => setDetails(!details)} />
       {item.stuck_task_id && (
-        <button type="button" className="now-action" disabled={retrying} onClick={() => void retry()}>
-          {retrying ? "Retrying…" : "Retry"}
-        </button>
+        <Button variant="secondary" size={actionSize} label={retrying ? "Retrying…" : "Retry"} isDisabled={retrying} onClick={() => void retry()} />
       )}
       {item.stuck_task_id && (
-        <a className="now-action" href={`#/inbox/stuck_step/${item.stuck_task_id}`}>
-          Decide in Inbox
-        </a>
+        <Button variant="secondary" size={actionSize} label="Decide in Inbox" href={`#/inbox/stuck_step/${item.stuck_task_id}`} />
       )}
       {item.kind !== "done" && <AmendWorkOrder workflowId={item.workflow_id} label={key} />}
       {item.kind !== "done" && (!item.paused || item.paused.scope === "ticket") && (
@@ -319,137 +489,179 @@ function TicketRow({ item, phone, onChanged }: { item: LiveItem; phone: boolean;
   );
 
   const expanded = open && (
-    <div className="now-expanded" id={panelId}>
-      {phone && <p className="now-status">{statusLine(item)}</p>}
+    <HStack id={panelId} gap={phone ? 3 : 6} wrap="wrap" align="start" xstyle={styles.expanded}>
+      {phone && <Text xstyle={styles.fullLine}>{statusLine(item)}</Text>}
       <AttemptSection item={item} health={health} story={story.data} />
-      <div className="now-side-col">
-        {story.error && <div className="error-banner" role="alert">{story.error}</div>}
+      <VStack gap={3} xstyle={styles.col}>
+        {story.error && <ErrorBanner message={story.error} />}
         {item.program_id && <TimeSplit story={story.data} />}
         <CostLine item={item} story={story.data} />
         {jobId ? (
           <FileFeed jobId={jobId} title="File changes" />
         ) : (
-          <section className="file-feed" aria-label="File changes">
-            <h4>File changes</h4>
-            <p className="muted">No file changes yet.</p>
-          </section>
+          <VStack as="section" gap={1} aria-label="File changes">
+            <Heading level={4}>File changes</Heading>
+            <Text type="supporting">No file changes yet.</Text>
+          </VStack>
         )}
-      </div>
-      {phone && <PrimaryAction item={item} health={health} onSeeWhy={() => setOpen(true)} panelId={panelId} phone />}
-      <div className="now-actions" aria-label={`Actions for ${key}`} role="group">
+      </VStack>
+      {phone && (
+        <HStack xstyle={styles.fullLine}>
+          <PrimaryAction item={item} health={health} onSeeWhy={() => setOpen(true)} panelId={panelId} phone />
+        </HStack>
+      )}
+      <HStack gap={2} wrap="wrap" align="center" aria-label={`Actions for ${key}`} role="group" xstyle={[styles.fullLine, styles.actions]}>
         {primaryLinks}
         {phone ? (
           <>
-            <button type="button" className="now-action" aria-expanded={more} onClick={() => setMore(!more)}>
-              {more ? "Fewer actions" : "More actions"}
-            </button>
-            {more && <div className="now-more">{secondary}</div>}
+            <Button variant="secondary" size="lg" label={more ? "Fewer actions" : "More actions"} aria-expanded={more} onClick={() => setMore(!more)} />
+            {more && (
+              <HStack gap={2} wrap="wrap" align="center" xstyle={styles.fullLine}>
+                {secondary}
+              </HStack>
+            )}
           </>
         ) : (
           secondary
         )}
-      </div>
-      {retryError && <div className="error-banner" role="alert">{retryError}</div>}
-      {details && item.program_id && (
-        <TicketStory programId={item.program_id} workflowId={item.workflow_id} story={story} hideCurrentRun />
+      </HStack>
+      {retryError && (
+        <HStack xstyle={styles.fullLine}>
+          <ErrorBanner message={retryError} />
+        </HStack>
       )}
-    </div>
+      {details && item.program_id && (
+        <VStack xstyle={styles.fullLine}>
+          <TicketStory programId={item.program_id} workflowId={item.workflow_id} story={story} hideCurrentRun />
+        </VStack>
+      )}
+    </HStack>
   );
+
+  const keyText = title ? (
+    <Text type="supporting" weight="semibold" data-testid="now-key">
+      {key}
+    </Text>
+  ) : null;
 
   if (phone) {
     return (
-      <li className={`now-row now-row-phone now-row-${health}`}>
-        <article aria-labelledby={titleId}>
-          <button type="button" className="now-phone-head" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-            <span className="now-row-meta now-row-meta-split">
-              {title && <span className="now-key">{key}</span>}
+      <li data-health={health}>
+        <Card role="article" aria-labelledby={titleId} padding={0}>
+          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)} {...stylex.props(styles.phoneHead)}>
+            <HStack as="span" gap={2} align="center" hAlign="between" width="100%">
+              {keyText}
               <HealthBadge health={health} />
-            </span>
-            <span id={titleId} className="now-title">
+            </HStack>
+            <Text id={titleId} weight="semibold">
               {title || key}
-            </span>
+            </Text>
             <StageBar stage={stage} health={health} slim />
-            <span className="now-phone-foot">
-              <span>
+            <HStack as="span" gap={2} hAlign="between" width="100%">
+              <Text type="supporting">
                 {stage >= 0 ? STAGES[stage] : "Queued"}
                 {health === "loop" && item.attempt ? ` · attempt ${item.attempt}` : ""}
                 {health === "you" ? " · waiting for you" : ""}
-              </span>
-              <span className={when.urgent ? "now-urgent" : "muted"}>{preciseDuration(item.in_step_seconds)}</span>
-            </span>
+              </Text>
+              <Text type="supporting" hasTabularNumbers data-urgent={when.urgent ? "true" : undefined} xstyle={when.urgent ? styles.urgent : undefined}>
+                {preciseDuration(item.in_step_seconds)}
+              </Text>
+            </HStack>
           </button>
-          {item.paused && !open && <PauseBadge entry={item.paused} own={item.paused.scope === "ticket"} />}
+          {item.paused && !open && (
+            <VStack paddingInline={3} paddingBlockEnd={3}>
+              <PauseBadge entry={item.paused} own={item.paused.scope === "ticket"} />
+            </VStack>
+          )}
           {expanded}
-        </article>
+        </Card>
       </li>
     );
   }
 
   return (
-    <li className={`now-row now-row-${health}`}>
-      <article aria-labelledby={titleId}>
-        <div className="now-row-main">
-          <div className="now-row-text">
-            <div className="now-row-meta">
-              {title && <span className="now-key">{key}</span>}
+    <li data-health={health}>
+      <Card role="article" aria-labelledby={titleId} padding={0}>
+        <HStack gap={4} wrap="wrap" align="center" xstyle={styles.rowMain}>
+          <VStack gap={0.5} xstyle={styles.rowText}>
+            <HStack gap={2} align="center" wrap="wrap">
+              {keyText}
               <HealthBadge health={health} />
-            </div>
-            <h3 id={titleId} className="now-title">
+            </HStack>
+            <Heading level={3} id={titleId}>
               {title || key}
-            </h3>
-            <p className="now-status">{statusLine(item)}</p>
+            </Heading>
+            <Text color="secondary">{statusLine(item)}</Text>
             {item.paused && <PauseBadge entry={item.paused} own={item.paused.scope === "ticket"} />}
-          </div>
+          </VStack>
           <StageBar stage={stage} health={health} />
-          <div className="now-row-side">
-            <div className="now-times">
-              <div className={when.urgent ? "now-in-step now-urgent" : "now-in-step"}>{when.inStep}</div>
-              <div className="now-total">{when.total}</div>
-            </div>
+          <HStack gap={4} align="center">
+            <VStack gap={0} align="end">
+              <Text
+                weight="semibold"
+                hasTabularNumbers
+                data-testid="now-in-step"
+                data-urgent={when.urgent ? "true" : undefined}
+                xstyle={when.urgent ? styles.urgent : undefined}
+              >
+                {when.inStep}
+              </Text>
+              <Text type="supporting" hasTabularNumbers>
+                {when.total}
+              </Text>
+            </VStack>
             <PrimaryAction item={item} health={health} onSeeWhy={() => setOpen(true)} panelId={panelId} phone={false} />
-            <button
-              type="button"
-              className="now-toggle"
+            <IconButton
+              variant="secondary"
+              label={`${open ? "Hide" : "Show"} steps for ${key}`}
+              icon={open ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
               aria-expanded={open}
               aria-controls={panelId}
-              aria-label={`${open ? "Hide" : "Show"} steps for ${key}`}
               onClick={() => setOpen(!open)}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d={open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
-              </svg>
-            </button>
-          </div>
-        </div>
+            />
+          </HStack>
+        </HStack>
         {expanded}
-      </article>
+      </Card>
     </li>
+  );
+}
+
+function RowList({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Card padding={0}>
+      <VStack as="ul" gap={0} paddingInline={5} paddingBlock={1} aria-label={label} xstyle={styles.plainList}>
+        {children}
+      </VStack>
+    </Card>
   );
 }
 
 function FinishedList({ rows, heading, today }: { rows: LiveFinished[]; heading: string; today: boolean }) {
   if (!rows.length) return null;
   return (
-    <section className="now-finished" aria-label={heading}>
-      <h3 className="now-eyebrow">{heading}</h3>
-      <ul>
+    <VStack as="section" gap={2} aria-label={heading}>
+      <SectionLabel level={3}>{heading}</SectionLabel>
+      <RowList label={`${heading} tickets`}>
         {rows.map((row) => {
           const good = row.outcome === "merged" || row.outcome === "accepted" || row.outcome === "done";
           const title = ticketTitle(row);
           return (
-            <li key={row.workflow_id}>
-              <span>
-                <strong>{row.jira_issue_key || row.label}</strong>
+            <HStack as="li" key={row.workflow_id} gap={2} wrap="wrap" hAlign="between" xstyle={styles.finishedRow}>
+              <Text>
+                <Text type="inherit" weight="semibold">
+                  {row.jira_issue_key || row.label}
+                </Text>
                 {title ? ` · ${title}` : ""}
-              </span>
-              <span className={good ? "now-finished-ok" : "muted"}>
+              </Text>
+              <Text type={good ? "body" : "supporting"} xstyle={good ? styles.good : undefined}>
                 {OUTCOME_WORDS[row.outcome] || row.outcome} {today ? clockTime(row.finished_at) : localTime(row.finished_at)}
-              </span>
-            </li>
+              </Text>
+            </HStack>
           );
         })}
-      </ul>
-    </section>
+      </RowList>
+    </VStack>
   );
 }
 
@@ -472,72 +684,97 @@ export function NowView({ data, onChanged }: { data: LiveResponse; onChanged: ()
     { key: "merged", value: mergedToday, label: "merged today", tone: "" },
   ];
   return (
-    <div className={phone ? "now-view now-view-phone" : "now-view"}>
-      <section className="now-summary" aria-label="Summary">
-        {tiles.map((tile) => (
-          <div key={tile.key} className={`now-tile${tile.tone && tile.value ? ` now-tile-${tile.tone}` : ""}`}>
-            <div className="now-tile-value">{tile.value}</div>
-            <div className="now-tile-label">{tile.label}</div>
-          </div>
-        ))}
-      </section>
-      <p className="now-capacity" aria-label="Coding capacity">
-        <span>
-          <strong>{data.capacity.running}</strong>
+    <VStack gap={4}>
+      <Grid gap={phone ? 2 : 3} aria-label="Summary" role="region" xstyle={styles.tiles}>
+        {tiles.map((tile) => {
+          const tone = tile.value ? tile.tone : "";
+          const ink = tone === "you" ? styles.inkYou : tone === "loop" ? styles.inkLoop : undefined;
+          return (
+            <Card key={tile.key} padding={phone ? 3 : 4} xstyle={tone === "you" ? styles.tileYou : tone === "loop" ? styles.tileLoop : undefined}>
+              <VStack gap={0}>
+                <Text type="inherit" xstyle={[styles.tileValue, ink]} hasTabularNumbers>
+                  {tile.value}
+                </Text>
+                <Text color="secondary" xstyle={ink}>
+                  {tile.label}
+                </Text>
+              </VStack>
+            </Card>
+          );
+        })}
+      </Grid>
+      <HStack as="p" gap={4} wrap="wrap" aria-label="Coding capacity" xstyle={styles.hint}>
+        <Text color="secondary">
+          <Text type="inherit" weight="semibold">
+            {data.capacity.running}
+          </Text>
           {data.capacity.limit ? ` of ${data.capacity.limit}` : ""} coding jobs running
-        </span>
-        <span>
-          <strong>{data.capacity.queued}</strong> queued
-        </span>
-        <span>
-          <strong>{items.length}</strong> tickets in progress
-        </span>
+        </Text>
+        <Text color="secondary">
+          <Text type="inherit" weight="semibold">
+            {data.capacity.queued}
+          </Text>{" "}
+          queued
+        </Text>
+        <Text color="secondary">
+          <Text type="inherit" weight="semibold">
+            {items.length}
+          </Text>{" "}
+          tickets in progress
+        </Text>
         {paused > 0 && (
-          <span>
-            <strong>{paused}</strong> paused
-          </span>
+          <Text color="secondary">
+            <Text type="inherit" weight="semibold">
+              {paused}
+            </Text>{" "}
+            paused
+          </Text>
         )}
-      </p>
+      </HStack>
       {items.length > 0 && (
-        <div className="now-filters" role="group" aria-label="Filter tickets">
+        <HStack gap={2} wrap="wrap" role="group" aria-label="Filter tickets">
           {FILTERS.map((f) => (
-            <button
+            <FilterChip
               key={f.key}
-              type="button"
-              className={filter === f.key ? "now-chip now-chip-on" : "now-chip"}
-              aria-pressed={filter === f.key}
-              onClick={() => setFilter(f.key)}
-            >
-              {f.label} <span className="now-chip-count">{healths.filter(f.match).length}</span>
-            </button>
+              label={f.label}
+              count={healths.filter(f.match).length}
+              isPressed={filter === f.key}
+              size={phone ? "lg" : "md"}
+              onPress={() => setFilter(f.key)}
+            />
           ))}
-        </div>
+        </HStack>
       )}
       {!items.length && (
-        <div className="now-empty">
-          <p>Nothing is being built right now.</p>
+        <VStack gap={2}>
+          <Text color="secondary">Nothing is being built right now.</Text>
           {(data.up_next || []).length > 0 && (
-            <section aria-label="Next in line">
-              <h3 className="now-eyebrow">Next in line</h3>
-              <ul>
+            <VStack as="section" gap={2} aria-label="Next in line">
+              <SectionLabel level={3}>Next in line</SectionLabel>
+              <RowList label="Next in line tickets">
                 {(data.up_next || []).map((next) => (
-                  <li key={`${next.program_id}-${next.jira_issue_key}`}>
-                    <strong>{next.jira_issue_key}</strong> · <a href={`#/programs/${next.program_id}`}>{next.program_label}</a>
-                  </li>
+                  <HStack as="li" key={`${next.program_id}-${next.jira_issue_key}`} xstyle={styles.finishedRow}>
+                    <Text>
+                      <Text type="inherit" weight="semibold">
+                        {next.jira_issue_key}
+                      </Text>{" "}
+                      · <Link href={`#/programs/${next.program_id}`} type="inherit">{next.program_label}</Link>
+                    </Text>
+                  </HStack>
                 ))}
-              </ul>
-            </section>
+              </RowList>
+            </VStack>
           )}
-        </div>
+        </VStack>
       )}
-      {items.length > 0 && !visible.length && <p className="muted">No tickets match this filter.</p>}
-      <ul className="now-rows" aria-label="Tickets">
+      {items.length > 0 && !visible.length && <Text type="supporting">No tickets match this filter.</Text>}
+      <VStack as="ul" gap={2} aria-label="Tickets" xstyle={styles.plainList}>
         {visible.map((item) => (
           <TicketRow key={item.workflow_id} item={item} phone={phone} onChanged={onChanged} />
         ))}
-      </ul>
+      </VStack>
       <FinishedList rows={today} heading="Finished today" today />
       {!items.length && !today.length && <FinishedList rows={finished.slice(0, 5)} heading="Recently finished" today={false} />}
-    </div>
+    </VStack>
   );
 }

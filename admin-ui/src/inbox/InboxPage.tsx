@@ -1,4 +1,29 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Field } from "@astryxdesign/core/Field";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
+import {
+  borderVars,
+  colorVars,
+  focusVars,
+  fontWeightVars,
+  radiusVars,
+  spacingVars,
+  textSizeVars,
+} from "@astryxdesign/core/theme/tokens.stylex";
+import { ChevronDown, ChevronLeft, ChevronUp, Lightbulb, RotateCw } from "lucide-react";
 import { ApiError, apiFetch } from "../api/client";
 import type {
   HeldTask,
@@ -16,9 +41,13 @@ import {
   SkillDraftRevisionDiffs,
 } from "./SkillDraftFiles";
 import { ActionButton } from "./ActionButton";
+import { ChipButton, FilterChip } from "../components/FilterChip";
+import { DetailCard } from "../components/DetailCard";
 import { EmptyPanel } from "../components/EmptyPanel";
 import { LoadingState, SkeletonRows } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
+import { SectionLabel } from "../components/SectionLabel";
+import { ToneBadge as SoftBadge, type BadgeTone } from "../components/ToneBadge";
 import { useMediaQuery } from "../layout/useMediaQuery";
 import { publishInboxCount } from "../layout/inboxCount";
 import { GateReview } from "../programs/GateReview";
@@ -27,7 +56,6 @@ import { PauseButton } from "../live/PauseControls";
 import { AmendWorkOrder } from "../live/AmendWorkOrder";
 import { stripAnsi } from "../format/ansi";
 import { TakeOverPanel } from "./TakeOverPanel";
-import "./inbox.css";
 import {
   DECISION_LABEL,
   FILTERS,
@@ -42,9 +70,151 @@ import {
   waitedFor,
   type ArbiterView,
   type CardView,
+  type Tone,
 } from "./inboxModel";
 
 export { stuckSummary } from "./inboxModel";
+
+const styles = stylex.create({
+  // The page: the list beside the selected item; they stack when the window is narrow.
+  page: {
+    boxSizing: "border-box",
+    minHeight: "100%",
+    paddingBlock: spacingVars["--spacing-6"],
+    paddingInline: spacingVars["--spacing-7"],
+    backgroundColor: colorVars["--color-background-body"],
+  },
+  phonePage: { minHeight: "100%", backgroundColor: colorVars["--color-background-body"] },
+  list: { flexGrow: 1, flexShrink: 1, flexBasis: "20rem", maxWidth: "25rem", minWidth: 0 },
+  phoneList: { padding: spacingVars["--spacing-4"], minWidth: 0 },
+  detailColumn: { flexGrow: 999, flexShrink: 1, flexBasis: "35rem", minWidth: 0 },
+  // The chips scroll sideways on a phone instead of wrapping into several rows.
+  chipsScroll: { flexWrap: "nowrap", overflowX: "auto", paddingBlockEnd: spacingVars["--spacing-0-5"] },
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  // One Inbox item in the list: a whole-card button (the title shows on hover).
+  card: {
+    boxSizing: "border-box",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: spacingVars["--spacing-1"],
+    width: "100%",
+    paddingBlock: spacingVars["--spacing-3"],
+    paddingInline: spacingVars["--spacing-4"],
+    borderWidth: `calc(2 * ${borderVars["--border-width"]})`,
+    borderStyle: "solid",
+    borderColor: {
+      default: colorVars["--color-border"],
+      ":hover": colorVars["--color-border-emphasized"],
+    },
+    borderRadius: radiusVars["--radius-container"],
+    backgroundColor: colorVars["--color-background-card"],
+    color: colorVars["--color-text-primary"],
+    font: "inherit",
+    textAlign: "start",
+    cursor: "pointer",
+    outlineColor: focusVars["--focus-outline-color"],
+    outlineStyle: { default: "none", ":focus-visible": focusVars["--focus-outline-style"] },
+    outlineWidth: focusVars["--focus-outline-width"],
+    outlineOffset: focusVars["--focus-outline-offset"],
+  },
+  cardSelected: {
+    borderColor: { default: colorVars["--color-accent"], ":hover": colorVars["--color-accent"] },
+  },
+  wrap: { overflowWrap: "anywhere", minWidth: 0 },
+  preWrap: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+  pushEnd: { marginInlineStart: "auto" },
+  // The selected item on a phone: its own screen, the decision pinned at the bottom.
+  phoneDetail: { minHeight: "calc(100vh - 3.5rem)" },
+  phoneHead: {
+    position: "sticky",
+    top: 0,
+    zIndex: 2,
+    paddingBlock: spacingVars["--spacing-1-5"],
+    paddingInlineStart: spacingVars["--spacing-1"],
+    paddingInlineEnd: spacingVars["--spacing-2"],
+    borderBottomWidth: borderVars["--border-width"],
+    borderBottomStyle: "solid",
+    borderBottomColor: colorVars["--color-border"],
+    backgroundColor: colorVars["--color-background-card"],
+  },
+  phoneBody: { flexGrow: 1 },
+  title: { fontSize: textSizeVars["--font-size-2xl"], lineHeight: 1.3, fontWeight: fontWeightVars["--font-weight-bold"] },
+  phoneTitle: { fontSize: textSizeVars["--font-size-xl"] },
+  listTitle: { fontSize: textSizeVars["--font-size-2xl"], lineHeight: 1.25, fontWeight: fontWeightVars["--font-weight-bold"] },
+  subHeading: { fontSize: textSizeVars["--font-size-base"], fontWeight: fontWeightVars["--font-weight-semibold"] },
+  // "What would you like to do?" / "Our recommendation": the decision box.
+  decide: {
+    padding: spacingVars["--spacing-4"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-element"],
+    backgroundColor: colorVars["--color-background-body"],
+  },
+  decideRec: { borderColor: "transparent", backgroundColor: colorVars["--color-accent-muted"] },
+  decideTitle: { color: colorVars["--color-on-info-muted"], fontSize: textSizeVars["--font-size-base"] },
+  recTitle: { color: colorVars["--color-on-info-muted"] },
+  accentButton: { color: colorVars["--color-text-accent"] },
+  lesson: {
+    padding: spacingVars["--spacing-4"],
+    borderRadius: radiusVars["--radius-element"],
+    backgroundColor: colorVars["--color-background-body"],
+  },
+  // The desktop decision row stays in view at the bottom of the window.
+  footer: {
+    position: "sticky",
+    bottom: 0,
+    paddingBlock: spacingVars["--spacing-3"],
+    backgroundImage: `linear-gradient(color-mix(in srgb, ${colorVars["--color-background-body"]} 72%, transparent), ${colorVars["--color-background-body"]} 38%)`,
+  },
+  pinned: {
+    position: "sticky",
+    bottom: 0,
+    zIndex: 2,
+    paddingBlockStart: spacingVars["--spacing-3"],
+    paddingBlockEnd: spacingVars["--spacing-5"],
+    paddingInline: spacingVars["--spacing-4"],
+    borderTopWidth: borderVars["--border-width"],
+    borderTopStyle: "solid",
+    borderTopColor: colorVars["--color-border"],
+    backgroundColor: colorVars["--color-background-card"],
+  },
+  // Phone decision bar: the main choice spans the row, the other two share the next.
+  pinnedGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: spacingVars["--spacing-2"],
+  },
+  spanRow: { gridColumn: "1 / -1" },
+  select: {
+    boxSizing: "border-box",
+    width: "100%",
+    minHeight: "2.25rem",
+    paddingInline: spacingVars["--spacing-3"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border-control"],
+    borderRadius: radiusVars["--radius-element"],
+    backgroundColor: colorVars["--color-background-card"],
+    color: colorVars["--color-text-primary"],
+    font: "inherit",
+    outlineColor: focusVars["--focus-outline-color"],
+    outlineStyle: { default: "none", ":focus-visible": focusVars["--focus-outline-style"] },
+    outlineWidth: focusVars["--focus-outline-width"],
+  },
+});
+
+const TONE_BADGE: Record<Tone, BadgeTone> = { red: "error", orange: "warning", green: "success", grey: "neutral" };
+
+/** A section heading inside the details (14px, semibold). */
+function SubHeading({ children, level = 3 }: { children: ReactNode; level?: 3 | 4 }) {
+  return (
+    <Heading level={level} xstyle={styles.subHeading}>
+      {children}
+    </Heading>
+  );
+}
 
 const HELD_KIND_TEXT: Record<string, string> = {
   revision: "Paused (revision waiting)",
@@ -68,50 +238,60 @@ function PausedDetail({ item, onChanged }: { item: InboxItem; onChanged: () => v
   };
   const held = meta.held || [];
   return (
-    <div className="detail-sections">
-      <section className="detail-card">
-        <h3>Paused</h3>
-        <p>
+    <VStack gap={3}>
+      <DetailCard title="Paused">
+        <Text as="p">
           {item.title}. Paused by {meta.by || "someone"}
           {meta.at ? ` at ${new Date(meta.at).toLocaleString()}` : ""}.
-        </p>
-        {meta.reason && <p className="muted">Reason: {meta.reason}</p>}
-        <p className="muted">
+        </Text>
+        {meta.reason && (
+          <Text as="p" type="supporting">
+            Reason: {meta.reason}
+          </Text>
+        )}
+        <Text as="p" type="supporting">
           Steps that were already running finish. The next coding run or revision waits here, with its feedback kept,
           and starts where it stopped when you resume.
-        </p>
-      </section>
-      <section className="detail-card">
-        <h3>Waiting for the resume</h3>
+        </Text>
+      </DetailCard>
+      <DetailCard title="Waiting for the resume">
         {held.length ? (
-          <ul>
+          <VStack as="ul" gap={1} xstyle={styles.plainList}>
             {held.map((task) => (
               <li key={task.task_id}>
-                {HELD_KIND_TEXT[task.hold.kind || ""] || "Paused"} · <span className="mono">{task.step_name}</span>
+                <Text>
+                  {HELD_KIND_TEXT[task.hold.kind || ""] || "Paused"} · <Text type="code">{task.step_name}</Text>
+                </Text>
               </li>
             ))}
-          </ul>
+          </VStack>
         ) : (
-          <p className="muted">Nothing is held yet: the next coding run will wait here.</p>
+          <Text as="p" type="supporting">
+            Nothing is held yet: the next coding run will wait here.
+          </Text>
         )}
-      </section>
+      </DetailCard>
       {meta.scope === "program" && meta.target_id && (
-        <p>
-          <a href={`#/programs/${meta.target_id}`}>Open program</a>
-        </p>
+        <Text as="p">
+          <Link href={`#/programs/${meta.target_id}`}>Open program</Link>
+        </Text>
       )}
       {meta.can_resume && meta.scope ? (
-        <PauseButton
-          scope={meta.scope}
-          targetId={meta.target_id || ""}
-          paused
-          label={meta.scope === "global" ? "all coding" : meta.label || "it"}
-          onChanged={onChanged}
-        />
+        <HStack gap={2} wrap="wrap" align="center">
+          <PauseButton
+            scope={meta.scope}
+            targetId={meta.target_id || ""}
+            paused
+            label={meta.scope === "global" ? "all coding" : meta.label || "it"}
+            onChanged={onChanged}
+          />
+        </HStack>
       ) : (
-        <p className="muted">Only an admin can resume all coding (System page).</p>
+        <Text as="p" type="supporting">
+          Only an admin can resume all coding (System page).
+        </Text>
       )}
-    </div>
+    </VStack>
   );
 }
 
@@ -151,16 +331,20 @@ function NoteSources({ evidence }: { evidence: Evidence[] }) {
   for (const [index, entry] of evidence.entries()) {
     const type = String(entry.type || "");
     if (type === "drafted_from" && entry.excerpt) {
-      lines.push(<li key={`d${index}`}>{evidenceExcerpt(String(entry.excerpt))}</li>);
+      lines.push(
+        <li key={`d${index}`}>
+          <Text>{evidenceExcerpt(String(entry.excerpt))}</Text>
+        </li>,
+      );
     }
     const url = String(entry.url || "");
     if (url && /\/pull\/\d+/.test(url) && !seen.has(url)) {
       seen.add(url);
       lines.push(
         <li key={`p${index}`}>
-          <a href={url} target="_blank" rel="noreferrer">
+          <Link href={url} target="_blank">
             {pullRequestLabel(url)}
-          </a>
+          </Link>
         </li>,
       );
     }
@@ -168,7 +352,7 @@ function NoteSources({ evidence }: { evidence: Evidence[] }) {
       seen.add(`program:${entry.ref}`);
       lines.push(
         <li key={`g${index}`}>
-          <a href={`#/programs/${encodeURIComponent(String(entry.ref))}`}>Program</a>
+          <Link href={`#/programs/${encodeURIComponent(String(entry.ref))}`}>Program</Link>
         </li>,
       );
     }
@@ -176,16 +360,22 @@ function NoteSources({ evidence }: { evidence: Evidence[] }) {
       const key = String(entry.excerpt);
       if (!seen.has(key)) {
         seen.add(key);
-        lines.push(<li key={`t${index}`}>Ticket {key}</li>);
+        lines.push(
+          <li key={`t${index}`}>
+            <Text>Ticket {key}</Text>
+          </li>,
+        );
       }
     }
   }
   if (!lines.length) return null;
   return (
-    <section className="ibx-section" aria-label="Where it came from">
-      <h3>Where it came from</h3>
-      <ul className="ibx-plain-list">{lines}</ul>
-    </section>
+    <VStack as="section" gap={2} aria-label="Where it came from">
+      <SubHeading>Where it came from</SubHeading>
+      <VStack as="ul" gap={1.5} xstyle={styles.plainList}>
+        {lines}
+      </VStack>
+    </VStack>
   );
 }
 
@@ -194,22 +384,28 @@ function KnowledgeNoteReview({ meta }: { meta: Record<string, unknown> | null | 
   const target = (meta?.target || null) as Record<string, unknown> | null;
   const evidence = (Array.isArray(meta?.evidence) ? meta.evidence : []) as Evidence[];
   return (
-    <div className="detail-sections" aria-label="Knowledge note proposal">
-      <section className="ibx-lesson">
-        <h3>The lesson</h3>
-        <p>{String(note.body || note.title || "")}</p>
-      </section>
-      {note.why ? <p className="muted">{String(note.why)}</p> : null}
+    <VStack gap={3} role="group" aria-label="Knowledge note proposal">
+      <VStack as="section" gap={1.5} xstyle={styles.lesson}>
+        <SectionLabel level={3}>The lesson</SectionLabel>
+        <Text as="p" xstyle={styles.preWrap}>
+          {String(note.body || note.title || "")}
+        </Text>
+      </VStack>
+      {note.why ? (
+        <Text as="p" type="supporting">
+          {String(note.why)}
+        </Text>
+      ) : null}
       {target && (
-        <section className="ibx-section">
-          <h3>It replaces this note</h3>
-          <p>
+        <VStack as="section" gap={2}>
+          <SubHeading>It replaces this note</SubHeading>
+          <Text as="p" type="supporting">
             {String(target.title || "")}: {String(target.body || "")}
-          </p>
-        </section>
+          </Text>
+        </VStack>
       )}
       <NoteSources evidence={evidence} />
-    </div>
+    </VStack>
   );
 }
 
@@ -244,43 +440,80 @@ function revisionOfValue(detail: Record<string, unknown> | null): string {
 /** What the automatic PRD checks found on the draft this gate approves. */
 function PrdChecksCard({ findings }: { findings: string[] }) {
   return (
-    <section className="detail-card" aria-label="Draft checks">
-      <h3>Draft checks</h3>
+    <DetailCard title="Draft checks" label="Draft checks">
       {findings.length === 0 ? (
-        <p>The automatic PRD checks found no issues.</p>
+        <Text as="p">The automatic PRD checks found no issues.</Text>
       ) : (
         <>
-          <p>
+          <Text as="p">
             The automatic PRD checks found {findings.length} {findings.length === 1 ? "issue" : "issues"}. They do not
             block approval.
-          </p>
-          <ul>
+          </Text>
+          <VStack as="ul" gap={1} xstyle={styles.plainList}>
             {findings.map((finding) => (
-              <li key={finding}>{finding}</li>
+              <li key={finding}>
+                <Text>{finding}</Text>
+              </li>
             ))}
-          </ul>
+          </VStack>
         </>
       )}
-    </section>
+    </DetailCard>
   );
 }
 
-function Badge({ view }: { view: CardView }) {
-  return <span className={`ibx-badge ibx-tone-${view.tone}`}>{view.badge}</span>;
+function ToneBadge({ view }: { view: CardView }) {
+  return <SoftBadge tone={TONE_BADGE[view.tone]} label={view.badge} />;
 }
 
 function TechFacts({ rows }: { rows: [string, ReactNode][] }) {
   const shown = rows.filter(([, value]) => value !== "" && value !== null && value !== undefined);
   if (!shown.length) return null;
   return (
-    <dl className="ibx-facts">
+    <MetadataList>
       {shown.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{value}</dd>
-        </div>
+        <MetadataListItem key={label} label={label}>
+          {typeof value === "string" ? <Text xstyle={styles.wrap}>{value}</Text> : value}
+        </MetadataListItem>
       ))}
-    </dl>
+    </MetadataList>
+  );
+}
+
+/** "Show details" / "Hide details": opens the facts, the raw data and (for a stuck step) the evidence. */
+function DetailsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <Button
+      variant="ghost"
+      label={open ? "Hide details" : "Show details"}
+      icon={<Chevron size={16} aria-hidden="true" />}
+      aria-expanded={open}
+      aria-controls="ibx-details"
+      onClick={onToggle}
+      xstyle={styles.accentButton}
+    />
+  );
+}
+
+/** The item's stored data as JSON, folded away. */
+function RawMetadata({ value }: { value: unknown }) {
+  return (
+    <Card padding={3}>
+      <Collapsible defaultIsOpen={false} chevronPosition="start" trigger={<Text weight="semibold">Raw metadata</Text>}>
+        <Text as="div" type="code" xstyle={styles.preWrap}>
+          {JSON.stringify(value, null, 2)}
+        </Text>
+      </Collapsible>
+    </Card>
+  );
+}
+
+function Mono({ children }: { children: ReactNode }) {
+  return (
+    <Text type="code" xstyle={styles.wrap}>
+      {children}
+    </Text>
   );
 }
 
@@ -630,25 +863,51 @@ export function InboxPage({
     void actStuck(plan.primary);
   }
 
-  function stuckButtons(plan: ReturnType<typeof stuckPlan>) {
+  function stuckButtons(plan: ReturnType<typeof stuckPlan>, pinned = false) {
+    const buttons = [
+      plan.primary && (
+        <ActionButton key="primary" variant="primary" busy={busy} wide={pinned} onClick={() => applyPrimary(plan)}>
+          {plan.recAction ? RECOMMENDED_LABEL[plan.primary] : DECISION_LABEL[plan.primary]}
+        </ActionButton>
+      ),
+      plan.secondary && (
+        <ActionButton
+          key="secondary"
+          variant="secondary"
+          busy={busy}
+          wide={pinned}
+          onClick={() => void actStuck(plan.secondary as StuckDecision)}
+        >
+          {DECISION_LABEL[plan.secondary]}
+        </ActionButton>
+      ),
+      plan.destructive && (
+        <ActionButton
+          key="stop"
+          variant="danger"
+          busy={busy}
+          wide={pinned}
+          onClick={() => void actStuck("stop")}
+        >
+          {DECISION_LABEL.stop}
+        </ActionButton>
+      ),
+    ].filter(Boolean);
+    if (pinned) {
+      return (
+        <HStack xstyle={styles.pinnedGrid}>
+          {buttons.map((button, index) => (
+            <HStack key={index} xstyle={index === 0 ? styles.spanRow : undefined}>
+              {button}
+            </HStack>
+          ))}
+        </HStack>
+      );
+    }
     return (
-      <div className="ibx-decision-buttons">
-        {plan.primary && (
-          <ActionButton variant="primary" busy={busy} onClick={() => applyPrimary(plan)}>
-            {plan.recAction ? RECOMMENDED_LABEL[plan.primary] : DECISION_LABEL[plan.primary]}
-          </ActionButton>
-        )}
-        {plan.secondary && (
-          <ActionButton variant="secondary" busy={busy} onClick={() => void actStuck(plan.secondary as StuckDecision)}>
-            {DECISION_LABEL[plan.secondary]}
-          </ActionButton>
-        )}
-        {plan.destructive && (
-          <ActionButton variant="danger" busy={busy} onClick={() => void actStuck("stop")}>
-            {DECISION_LABEL.stop}
-          </ActionButton>
-        )}
-      </div>
+      <HStack gap={2} wrap="wrap">
+        {buttons}
+      </HStack>
     );
   }
 
@@ -687,68 +946,60 @@ export function InboxPage({
     const actionsTried = (arbiter?.actions || []).filter((a) => a && a.action);
     return (
       <>
-        <section
-          className={plan.rec ? "ibx-decide ibx-decide-rec" : "ibx-decide"}
+        <VStack
+          as="section"
+          gap={3}
+          xstyle={[styles.decide, plan.rec && styles.decideRec]}
           aria-label={plan.rec ? "Our recommendation" : "Your decision"}
         >
-          <h3 className="ibx-decide-title">
-            {plan.rec && (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9 18h6" />
-                <path d="M10 22h4" />
-                <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" />
-              </svg>
-            )}
-            {plan.rec ? "Our recommendation" : "What would you like to do?"}
-          </h3>
-          {recText && <p className="ibx-rec-text">{recText}</p>}
+          <HStack gap={2} align="center" xstyle={plan.rec && styles.recTitle}>
+            {plan.rec && <Lightbulb size={18} aria-hidden="true" />}
+            <Heading level={3} xstyle={plan.rec ? styles.decideTitle : styles.subHeading}>
+              {plan.rec ? "Our recommendation" : "What would you like to do?"}
+            </Heading>
+          </HStack>
+          {recText && (
+            <Text as="p" xstyle={styles.preWrap}>
+              {recText}
+            </Text>
+          )}
           {arbiter?.question && (
-            <p>
-              <strong>Question:</strong> {arbiter.question}
-            </p>
+            <Text as="p">
+              <Text weight="semibold">Question:</Text> {arbiter.question}
+            </Text>
           )}
           {canNote && (
-            <label className="ibx-note">
-              <span>Add a note for the next attempt (optional)</span>
-              <textarea
-                rows={2}
-                value={guidance}
-                onChange={(event) => setGuidance(event.target.value)}
-                placeholder="What should the next attempt do differently?"
-              />
-            </label>
+            <TextArea
+              label="Add a note for the next attempt (optional)"
+              rows={2}
+              value={guidance}
+              onChange={(value) => setGuidance(value)}
+              placeholder="What should the next attempt do differently?"
+            />
           )}
           {!phone && stuckButtons(plan)}
-        </section>
+        </VStack>
 
-        <div className="ibx-links">
-          <button
-            type="button"
-            className="ibx-details-toggle"
-            aria-expanded={detailsOpen}
-            aria-controls="ibx-details"
-            onClick={() => setDetailsOpen((open) => !open)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={detailsOpen ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
-            </svg>
-            {detailsOpen ? "Hide details" : "Show details"}
-          </button>
-          {prUrl && (
-            <a href={prUrl} target="_blank" rel="noreferrer">
-              Pull request
-            </a>
-          )}
-          {ticketUrl && (
-            <a href={ticketUrl} target="_blank" rel="noreferrer">
-              Open ticket
-            </a>
-          )}
-          {programId && <a href={`#/programs/${programId}`}>Program</a>}
-        </div>
+        <VStack gap={3}>
+          <Divider />
+          <HStack gap={3} align="center" wrap="wrap">
+            <DetailsToggle open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
+            {prUrl && (
+              <Link href={prUrl} target="_blank">
+                Pull request
+              </Link>
+            )}
+            {ticketUrl && (
+              <Link href={ticketUrl} target="_blank">
+                Open ticket
+              </Link>
+            )}
+            {programId && <Link href={`#/programs/${programId}`}>Program</Link>}
+          </HStack>
+        </VStack>
 
-        <div className="ibx-other" role="group" aria-label="Other actions">
-          <span className="ibx-other-label">Other actions:</span>
+        <HStack gap={2} align="center" wrap="wrap" role="group" aria-label="Other actions">
+          <Text type="supporting">Other actions:</Text>
           {plan.others.map((decision) => (
             <ActionButton key={decision} variant="secondary" size="sm" busy={busy} onClick={() => void actStuck(decision)}>
               {DECISION_LABEL[decision]}
@@ -758,7 +1009,7 @@ export function InboxPage({
             <AmendWorkOrder workflowId={workflowId} label={ticketKey || String(meta.work_order || "this ticket")} onDone={() => void load()} />
           )}
           {workflowId && <PauseButton scope="ticket" targetId={workflowId} paused={false} label="this ticket" onChanged={() => void load()} />}
-        </div>
+        </HStack>
 
         {workflowId && (
           <TakeOverPanel
@@ -771,44 +1022,54 @@ export function InboxPage({
         )}
 
         {detailsOpen && (
-          <div className="ibx-details" id="ibx-details">
-            <section className="ibx-section">
-              <h3>Why it is stuck</h3>
-              <p className="ibx-prewrap">{reason}</p>
-            </section>
+          <VStack gap={4} id="ibx-details">
+            <VStack as="section" gap={2}>
+              <SubHeading>Why it is stuck</SubHeading>
+              <Text as="p" color="secondary" xstyle={styles.preWrap}>
+                {reason}
+              </Text>
+            </VStack>
             {error && feedback && feedback !== error && (
-              <section className="ibx-section">
-                <h3>Last attempt</h3>
-                <p className="ibx-prewrap">{feedback}</p>
-              </section>
+              <VStack as="section" gap={2}>
+                <SubHeading>Last attempt</SubHeading>
+                <Text as="p" color="secondary" xstyle={styles.preWrap}>
+                  {feedback}
+                </Text>
+              </VStack>
             )}
             {arbiter && (
-              <section className="ibx-section" aria-label="Automatic review of the stop">
-                <h3>What the automatic review found</h3>
-                {(arbiter.why || arbiter.reason) && <p>{stripAnsi(String(arbiter.why || arbiter.reason))}</p>}
+              <VStack as="section" gap={2} aria-label="Automatic review of the stop">
+                <SubHeading>What the automatic review found</SubHeading>
+                {(arbiter.why || arbiter.reason) && (
+                  <Text as="p" color="secondary">
+                    {stripAnsi(String(arbiter.why || arbiter.reason))}
+                  </Text>
+                )}
                 {arbiter.why && arbiter.reason && arbiter.why !== arbiter.reason && (
-                  <p className="muted">{stripAnsi(String(arbiter.reason))}</p>
+                  <Text as="p" type="supporting">
+                    {stripAnsi(String(arbiter.reason))}
+                  </Text>
                 )}
                 {actionsTried.length > 0 && (
                   <>
-                    <h4>Attempts</h4>
-                    <ol className="ibx-attempts">
+                    <SubHeading level={4}>Attempts</SubHeading>
+                    <VStack as="ol" gap={1.5} xstyle={styles.plainList}>
                       {actionsTried.map((a, index) => (
-                        <li key={index}>
-                          {a.at && <span className="muted">{new Date(a.at).toLocaleString()}</span>}
-                          <span>
+                        <HStack as="li" key={index} gap={3} align="center" wrap="wrap">
+                          {a.at && <Text type="supporting">{new Date(a.at).toLocaleString()}</Text>}
+                          <Text>
                             {DECISION_LABEL[a.action as StuckDecision] || humanStep(a.action)}
                             {a.reason ? `: ${a.reason}` : ""}
-                          </span>
-                        </li>
+                          </Text>
+                        </HStack>
                       ))}
-                    </ol>
+                    </VStack>
                   </>
                 )}
-              </section>
+              </VStack>
             )}
-            <section className="ibx-section">
-              <h3>Technical details</h3>
+            <VStack as="section" gap={2}>
+              <SubHeading>Technical details</SubHeading>
               <TechFacts
                 rows={[
                   ["Work order", String(meta.work_order || "")],
@@ -816,24 +1077,21 @@ export function InboxPage({
                   [
                     "Pull request",
                     prUrl ? (
-                      <a href={prUrl} target="_blank" rel="noreferrer">
+                      <Link href={prUrl} target="_blank">
                         {pullRequestLabel(prUrl, ticketKey)}
-                      </a>
+                      </Link>
                     ) : (
                       ""
                     ),
                   ],
                   ["Stop reason", String(meta.reason || "")],
-                  ["Workflow", workflowId ? <span className="mono">{workflowId}</span> : ""],
-                  ["Task", meta.task_id ? <span className="mono">{String(meta.task_id)}</span> : ""],
+                  ["Workflow", workflowId ? <Mono>{workflowId}</Mono> : ""],
+                  ["Task", meta.task_id ? <Mono>{String(meta.task_id)}</Mono> : ""],
                 ]}
               />
-            </section>
-            <details className="detail-raw">
-              <summary>Raw metadata</summary>
-              <pre className="mono">{JSON.stringify(meta, null, 2)}</pre>
-            </details>
-          </div>
+            </VStack>
+            <RawMetadata value={meta} />
+          </VStack>
         )}
       </>
     );
@@ -860,35 +1118,35 @@ export function InboxPage({
     const note = type === "knowledge_note" ? ((detail?.note || selectedItem?.meta?.note || {}) as Record<string, unknown>) : null;
 
     return (
-      <div className="detail-sections">
+      <VStack gap={3}>
         {type !== "knowledge_note" && summary && summary !== selectedItem?.title && (
-          <section className="detail-card">
-            <h3>Summary</h3>
-            <p>{summary}</p>
-          </section>
+          <DetailCard title="Summary">
+            <Text as="p" xstyle={styles.preWrap}>
+              {summary}
+            </Text>
+          </DetailCard>
         )}
         {type !== "knowledge_note" && actor && (
-          <section className="detail-card">
-            <h3>Asked by</h3>
-            <p>{actor}</p>
-          </section>
+          <DetailCard title="Asked by">
+            <Text as="p">{actor}</Text>
+          </DetailCard>
         )}
         {command && (
-          <section className="detail-card">
-            <h3>Command</h3>
-            <p className="mono">{command}</p>
-          </section>
+          <DetailCard title="Command">
+            <Text as="p" type="code" xstyle={styles.preWrap}>
+              {command}
+            </Text>
+          </DetailCard>
         )}
         {type === "tool_approval" && detail?.workflow_id ? (
-          <section className="detail-card">
-            <h3>Workflow</h3>
-            <p>When you decide, the waiting workflow step carries on.</p>
-          </section>
+          <DetailCard title="Workflow">
+            <Text as="p">When you decide, the waiting workflow step carries on.</Text>
+          </DetailCard>
         ) : null}
         {type === "workflow_gate" && gateTaskId && (
-          <div className="detail-card">
+          <DetailCard>
             <GateReview taskId={gateTaskId} />
-          </div>
+          </DetailCard>
         )}
         {type === "workflow_gate" && (
           <GateReplyCard
@@ -901,9 +1159,9 @@ export function InboxPage({
           <PrdChecksCard findings={(detail?.prd_checks as unknown[]).map(String)} />
         )}
         {type === "workflow_gate" && programId && (
-          <p>
-            <a href={`#/programs/${programId}`}>Open program</a>
-          </p>
+          <Text as="p">
+            <Link href={`#/programs/${programId}`}>Open program</Link>
+          </Text>
         )}
         {type === "skill_draft" && detail && <SkillDraftProvenance detail={detail as SkillDraftDetail} />}
         {type === "skill_draft" && detail && selectedId && (
@@ -916,27 +1174,20 @@ export function InboxPage({
           <KnowledgeNoteReview meta={(detail || selectedItem?.meta) as Record<string, unknown>} />
         )}
         {type === "pending_proposal" && (
-          <p>
+          <Text as="p">
             This offer is waiting for a yes or no in {String(selectedItem?.meta?.source || "chat")}. Cancel it so a later
-            yes there cannot start it, or answer it in the conversation. In the chat, <code>/cancel</code> does the same.
-          </p>
+            yes there cannot start it, or answer it in the conversation. In the chat, <Text type="code">/cancel</Text> does
+            the same.
+          </Text>
         )}
-        <div className="ibx-links">
-          <button
-            type="button"
-            className="ibx-details-toggle"
-            aria-expanded={detailsOpen}
-            aria-controls="ibx-details"
-            onClick={() => setDetailsOpen((open) => !open)}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={detailsOpen ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />
-            </svg>
-            {detailsOpen ? "Hide details" : "Show details"}
-          </button>
-        </div>
+        <VStack gap={3}>
+          <Divider />
+          <HStack gap={3} align="center" wrap="wrap">
+            <DetailsToggle open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
+          </HStack>
+        </VStack>
         {detailsOpen && (
-          <div className="ibx-details" id="ibx-details">
+          <VStack gap={4} id="ibx-details">
             <TechFacts
               rows={[
                 ["Kind", typeLabel(type)],
@@ -946,39 +1197,38 @@ export function InboxPage({
                 ],
                 ["Step", type === "workflow_gate" ? present(detail, ["step_name"]) : ""],
                 ["Received", when],
-                ["Workflow", detail?.workflow_id ? <span className="mono">{String(detail.workflow_id)}</span> : ""],
-                ["Id", selectedId ? <span className="mono">{selectedId}</span> : ""],
+                ["Workflow", detail?.workflow_id ? <Mono>{String(detail.workflow_id)}</Mono> : ""],
+                ["Id", selectedId ? <Mono>{selectedId}</Mono> : ""],
               ]}
             />
             {type === "knowledge_note" && Array.isArray((detail || selectedItem?.meta)?.evidence) && (
-              <section className="ibx-section">
-                <h3>Evidence</h3>
-                <ul className="ibx-plain-list">
+              <VStack as="section" gap={2}>
+                <SubHeading>Evidence</SubHeading>
+                <VStack as="ul" gap={1.5} xstyle={styles.plainList}>
                   {(((detail || selectedItem?.meta)?.evidence || []) as Evidence[]).map((entry, index) => (
                     <li key={index}>
-                      {String(entry.type || "evidence")}
-                      {entry.ref ? <span className="mono"> {String(entry.ref)}</span> : null}
-                      {entry.url ? (
-                        <>
-                          {" "}
-                          <a href={String(entry.url)} target="_blank" rel="noreferrer">
-                            {pullRequestLabel(String(entry.url))}
-                          </a>
-                        </>
-                      ) : null}
-                      {entry.excerpt ? ` ${String(entry.excerpt)}` : ""}
+                      <Text>
+                        {String(entry.type || "evidence")}
+                        {entry.ref ? <Mono> {String(entry.ref)}</Mono> : null}
+                        {entry.url ? (
+                          <>
+                            {" "}
+                            <Link href={String(entry.url)} target="_blank">
+                              {pullRequestLabel(String(entry.url))}
+                            </Link>
+                          </>
+                        ) : null}
+                        {entry.excerpt ? ` ${String(entry.excerpt)}` : ""}
+                      </Text>
                     </li>
                   ))}
-                </ul>
-              </section>
+                </VStack>
+              </VStack>
             )}
-            <details className="detail-raw">
-              <summary>Raw metadata</summary>
-              <pre className="mono">{JSON.stringify(raw, null, 2)}</pre>
-            </details>
-          </div>
+            <RawMetadata value={raw} />
+          </VStack>
         )}
-      </div>
+      </VStack>
     );
   }
 
@@ -990,9 +1240,9 @@ export function InboxPage({
         <ActionButton variant="primary" busy={busy} onClick={() => void actNote("active")}>
           Use this lesson
         </ActionButton>
-        <a className="ibx-button-link" href={`#/memory/${encodeURIComponent(id)}`}>
+        <ActionButton variant="secondary" href={`#/memory/${encodeURIComponent(id)}`}>
           Edit first
-        </a>
+        </ActionButton>
         <ActionButton variant="ghost" busy={busy} onClick={() => void actNote("rejected")}>
           Dismiss
         </ActionButton>
@@ -1068,15 +1318,15 @@ export function InboxPage({
   function chip(f: { key: "all" | InboxType; label: string }) {
     const empty = f.key !== "all" && counts[f.key] === 0;
     return (
-      <button
+      <FilterChip
         key={f.key}
-        type="button"
-        aria-pressed={filter === f.key}
-        className={`ibx-chip${filter === f.key ? " active" : ""}${empty ? " empty" : ""}`}
-        onClick={() => setFilter(f.key)}
-      >
-        {f.label} <span className="ibx-chip-count">{counts[f.key]}</span>
-      </button>
+        label={f.label}
+        count={counts[f.key]}
+        isPressed={filter === f.key}
+        isEmpty={empty}
+        size={phone ? "lg" : "md"}
+        onPress={() => setFilter(f.key)}
+      />
     );
   }
 
@@ -1086,20 +1336,34 @@ export function InboxPage({
     const waited = waitedFor(view);
     return (
       <li key={`${item.type}:${item.id}`}>
+        {/* A native button: the whole card is one target, and its title is the hover text. */}
         <button
           type="button"
-          className={`ibx-card${selected ? " selected" : ""}`}
+          data-testid="inbox-card"
+          {...stylex.props(styles.card, selected && styles.cardSelected)}
           aria-current={selected ? "true" : undefined}
           title={view.title}
           onClick={() => onSelect(item.type, item.id)}
         >
-          <span className="ibx-card-top">
-            <span className="ibx-key">{view.key}</span>
-            <Badge view={view} />
-          </span>
-          <span className="ibx-card-title">{view.title}</span>
-          {view.group === "now" && <span className="ibx-card-line">{view.headline}</span>}
-          {waited && <span className="ibx-card-waited">{waited}</span>}
+          <HStack gap={2} align="center" hAlign="between">
+            <Text type="supporting" weight="semibold" xstyle={styles.wrap}>
+              {view.key}
+            </Text>
+            <ToneBadge view={view} />
+          </HStack>
+          <Text weight="semibold" display="block">
+            {view.title}
+          </Text>
+          {view.group === "now" && (
+            <Text type="supporting" display="block">
+              {view.headline}
+            </Text>
+          )}
+          {waited && (
+            <Text type="supporting" size="sm" display="block">
+              {waited}
+            </Text>
+          )}
         </button>
       </li>
     );
@@ -1118,42 +1382,45 @@ export function InboxPage({
       : "";
 
   const list = (
-    <section className="ibx-list" aria-label="Inbox items">
-      <div className="ibx-list-head">
-        <h1>Inbox</h1>
-        {summaryLine && <p className="ibx-subtle">{summaryLine}</p>}
-      </div>
-      <div className="ibx-chips" role="group" aria-label="Filter by type">
+    <VStack as="section" gap={4} aria-label="Inbox items" xstyle={phone ? styles.phoneList : styles.list}>
+      <VStack gap={1}>
+        <Heading level={1} xstyle={styles.listTitle}>
+          Inbox
+        </Heading>
+        {summaryLine && <Text type="supporting">{summaryLine}</Text>}
+      </VStack>
+      <HStack
+        gap={2}
+        align="center"
+        wrap="wrap"
+        role="group"
+        aria-label="Filter by type"
+        xstyle={phone ? styles.chipsScroll : undefined}
+      >
         {shownChips.map(chip)}
         {moreChips.length > 0 && (
-          <button
-            type="button"
-            className="ibx-chip ibx-more"
+          <ChipButton
+            label={moreOpen ? "Fewer" : `More (${moreChips.length})`}
+            size={phone ? "lg" : "md"}
             aria-expanded={moreOpen}
             aria-controls="ibx-more-chips"
             onClick={() => setMoreOpen((open) => !open)}
-          >
-            {moreOpen ? "Fewer" : `More (${moreChips.length})`}
-          </button>
+          />
         )}
-        <button
-          type="button"
-          className="ibx-refresh"
-          aria-label="Refresh"
-          title="Refresh"
-          disabled={listLoading && items.length > 0}
+        <IconButton
+          label="Refresh"
+          tooltip="Refresh"
+          variant="secondary"
+          size={phone ? "lg" : "md"}
+          icon={<RotateCw size={16} aria-hidden="true" />}
+          isDisabled={listLoading && items.length > 0}
           onClick={() => void load()}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-3-6.7" />
-            <path d="M21 3v6h-6" />
-          </svg>
-        </button>
-      </div>
+        />
+      </HStack>
       {moreOpen && moreChips.length > 0 && (
-        <div className="ibx-chips" id="ibx-more-chips" role="group" aria-label="More types">
+        <HStack gap={2} align="center" wrap="wrap" id="ibx-more-chips" role="group" aria-label="More types">
           {moreChips.map(chip)}
-        </div>
+        </HStack>
       )}
       {notice && <PageState kind="error" title={notice.title} detail={notice.detail} />}
       {listError && items.length > 0 && (
@@ -1168,20 +1435,24 @@ export function InboxPage({
       ) : (
         <>
           {grouped.now.length > 0 && (
-            <div className="ibx-group">
-              <h2 id="ibx-now">Needs you now</h2>
-              <ul aria-labelledby="ibx-now">{grouped.now.map(card)}</ul>
-            </div>
+            <VStack gap={2}>
+              <SectionLabel id="ibx-now">Needs you now</SectionLabel>
+              <VStack as="ul" gap={2} aria-labelledby="ibx-now" xstyle={styles.plainList}>
+                {grouped.now.map(card)}
+              </VStack>
+            </VStack>
           )}
           {grouped.later.length > 0 && (
-            <div className="ibx-group">
-              <h2 id="ibx-later">Suggestions · no rush</h2>
-              <ul aria-labelledby="ibx-later">{grouped.later.map(card)}</ul>
-            </div>
+            <VStack gap={2}>
+              <SectionLabel id="ibx-later">Suggestions · no rush</SectionLabel>
+              <VStack as="ul" gap={2} aria-labelledby="ibx-later" xstyle={styles.plainList}>
+                {grouped.later.map(card)}
+              </VStack>
+            </VStack>
           )}
         </>
       )}
-    </section>
+    </VStack>
   );
 
   // ---- Detail ----
@@ -1211,76 +1482,116 @@ export function InboxPage({
     const actionsOnTop = !phone && type === "knowledge_note";
     const footer = phone
       ? stuck && plan
-        ? stuckButtons(plan)
+        ? stuckButtons(plan, true)
         : actions
       : actionsOnTop
         ? null
         : actions;
+    const content = (
+      <VStack gap={4}>
+        {!phone && (
+          <HStack gap={2} align="center" wrap="wrap">
+            <Text type="supporting" weight="semibold">
+              {selectedView.key}
+            </Text>
+            <ToneBadge view={selectedView} />
+            {waited && (
+              <Text type="supporting" xstyle={styles.pushEnd}>
+                {waited}
+              </Text>
+            )}
+          </HStack>
+        )}
+        <Heading level={2} xstyle={[styles.title, phone && styles.phoneTitle]}>
+          {selectedView.title}
+        </Heading>
+        <VStack gap={1.5}>
+          <Heading level={3}>{selectedView.headline}</Heading>
+          {summaryText && (
+            <Text as="p" color="secondary">
+              {summaryText}
+            </Text>
+          )}
+          {headline?.diagnosis && (
+            <Text as="p" color="secondary">
+              {headline.diagnosis}
+            </Text>
+          )}
+          {phone && waited && (
+            <Text as="p" type="supporting" size="sm">
+              {waited}
+            </Text>
+          )}
+        </VStack>
+        {actionsOnTop && actions && (
+          <HStack gap={2} wrap="wrap">
+            {actions}
+          </HStack>
+        )}
+        {detailLoading ? (
+          <PageState kind="loading" title="Loading item detail" />
+        ) : detailError ? (
+          <PageState kind="error" title="Could not load item detail" detail={detailError} onRetry={() => void loadDetail()} />
+        ) : stuck ? (
+          renderStuckBody(meta)
+        ) : (
+          renderOtherBody(type)
+        )}
+      </VStack>
+    );
     return (
-      <section className={`ibx-detail${phone ? " ibx-detail-phone" : ""}`} aria-label={`${typeLabel(type)} detail`}>
+      <VStack
+        as="section"
+        gap={phone ? 0 : 4}
+        aria-label={`${typeLabel(type)} detail`}
+        xstyle={phone ? styles.phoneDetail : undefined}
+      >
         {phone && (
-          <header className="ibx-phone-head">
-            <button type="button" className="ibx-back" aria-label="Back to Inbox" onClick={() => onSelect(type, "")}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-            </button>
-            <span className="ibx-key">{selectedView.key}</span>
-            <Badge view={selectedView} />
-          </header>
+          <HStack as="header" gap={1.5} align="center" xstyle={styles.phoneHead}>
+            <IconButton
+              label="Back to Inbox"
+              variant="ghost"
+              size="lg"
+              icon={<ChevronLeft size={22} aria-hidden="true" />}
+              onClick={() => onSelect(type, "")}
+            />
+            <Text type="supporting" weight="semibold">
+              {selectedView.key}
+            </Text>
+            <ToneBadge view={selectedView} />
+          </HStack>
         )}
-        <div className="ibx-detail-body">
-          <div className="ibx-detail-card">
-            {!phone && (
-              <div className="ibx-detail-meta">
-                <span className="ibx-key">{selectedView.key}</span>
-                <Badge view={selectedView} />
-                {waited && <span className="ibx-waited">{waited}</span>}
-              </div>
-            )}
-            <h2 className="ibx-detail-title">{selectedView.title}</h2>
-            <div className="ibx-what">
-              <h3>{selectedView.headline}</h3>
-              {summaryText && <p>{summaryText}</p>}
-              {headline?.diagnosis && <p>{headline.diagnosis}</p>}
-              {phone && waited && <p className="ibx-waited">{waited}</p>}
-            </div>
-            {actionsOnTop && actions && <div className="ibx-top-actions">{actions}</div>}
-            {detailLoading ? (
-              <PageState kind="loading" title="Loading item detail" />
-            ) : detailError ? (
-              <PageState
-                kind="error"
-                title="Could not load item detail"
-                detail={detailError}
-                onRetry={() => void loadDetail()}
-              />
-            ) : stuck ? (
-              renderStuckBody(meta)
-            ) : (
-              renderOtherBody(type)
-            )}
-          </div>
-        </div>
-        {footer && (
-          <footer className={`detail-actions${phone ? " ibx-pinned" : ""}`} aria-label="Item actions">
-            {footer}
-          </footer>
+        {phone ? (
+          <VStack padding={4} xstyle={styles.phoneBody}>
+            {content}
+          </VStack>
+        ) : (
+          <Card padding={6}>{content}</Card>
         )}
-      </section>
+        {footer &&
+          (phone ? (
+            <VStack as="footer" gap={2} aria-label="Item actions" data-pinned="true" xstyle={styles.pinned}>
+              {footer}
+            </VStack>
+          ) : (
+            <HStack as="footer" gap={2} wrap="wrap" aria-label="Item actions" xstyle={styles.footer}>
+              {footer}
+            </HStack>
+          ))}
+      </VStack>
     );
   }
 
   if (phone) {
-    return <div className="ibx ibx-phone">{selectedId ? renderDetail() : list}</div>;
+    return <VStack xstyle={styles.phonePage}>{selectedId ? renderDetail() : list}</VStack>;
   }
   return (
-    <div className="ibx">
+    <HStack gap={6} wrap="wrap" align="start" xstyle={styles.page}>
       {list}
-      <div className="ibx-detail-col" aria-label="Selected item" role="region">
+      <VStack role="region" aria-label="Selected item" xstyle={styles.detailColumn}>
         {renderDetail()}
-      </div>
-    </div>
+      </VStack>
+    </HStack>
   );
 }
 
@@ -1300,12 +1611,20 @@ export function GateReplyCard({
   const options = reply?.options || [];
   if (kind === "repo") {
     return (
-      <section className="detail-card">
-        <label className="stuck-guidance">
-          <h3>Repository</h3>
-          <p className="muted">Pick the repository this is for, then Approve.</p>
-          {options.length > 0 && (
-            <select aria-label="Repository" value={value} onChange={(event) => onChange(event.target.value)}>
+      <DetailCard title="Repository">
+        <Text as="p" type="supporting">
+          Pick the repository this is for, then Approve.
+        </Text>
+        {options.length > 0 && (
+          <Field label="Repository" inputID="gate-reply-repo" isLabelHidden>
+            {/* A native select: the list of allowlisted repositories is short and works with every keyboard. */}
+            <select
+              id="gate-reply-repo"
+              aria-label="Repository"
+              value={value}
+              onChange={(event) => onChange(event.target.value)}
+              {...stylex.props(styles.select)}
+            >
               <option value="">Choose a repository</option>
               {options.map((option) => (
                 <option key={option.id} value={option.id}>
@@ -1314,35 +1633,23 @@ export function GateReplyCard({
                 </option>
               ))}
             </select>
-          )}
-          {options.length === 0 && (
-            <input
-              aria-label="Repository"
-              value={value}
-              placeholder="owner/repo"
-              onChange={(event) => onChange(event.target.value)}
-            />
-          )}
-        </label>
-      </section>
+          </Field>
+        )}
+        {options.length === 0 && (
+          <TextInput label="Repository" isLabelHidden value={value} placeholder="owner/repo" onChange={(next) => onChange(next)} />
+        )}
+      </DetailCard>
     );
   }
+  const label = kind === "answer" ? "Your answers" : "Reply";
   return (
-    <section className="detail-card">
-      <label className="stuck-guidance">
-        <h3>{kind === "answer" ? "Your answers" : "Reply (optional)"}</h3>
-        <p className="muted">
-          {kind === "answer"
-            ? "Answer the questions above, then Approve to start the draft."
-            : "Sent with Approve as your reply, or with Reject as the feedback for the revision."}
-        </p>
-        <textarea
-          aria-label={kind === "answer" ? "Your answers" : "Reply"}
-          rows={4}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-    </section>
+    <DetailCard title={kind === "answer" ? "Your answers" : "Reply (optional)"}>
+      <Text as="p" type="supporting">
+        {kind === "answer"
+          ? "Answer the questions above, then Approve to start the draft."
+          : "Sent with Approve as your reply, or with Reject as the feedback for the revision."}
+      </Text>
+      <TextArea label={label} isLabelHidden rows={4} value={value} onChange={(next) => onChange(next)} />
+    </DetailCard>
   );
 }

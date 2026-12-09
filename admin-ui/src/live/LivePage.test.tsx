@@ -72,13 +72,13 @@ describe("Live page", () => {
     // The pre-push phase lists its own timed steps instead of one 11-minute block.
     expect(run).toHaveTextContent("Checking its own work11 m 40 s");
     expect(run).not.toHaveTextContent("11 m 40 s · fixing");
-    const steps = within(run).getAllByRole("listitem").filter((li) => li.className.includes("story-step"));
+    const steps = within(run).getAllByRole("listitem").filter((li) => li.hasAttribute("data-step-state"));
     expect(steps.map((li) => li.textContent)).toEqual([
       "reviewing (round 1)1 m 40 s",
       "fixing 2 review findings9 m 00 s",
       "fixing test failures (pass 1)1 m 00 s",
     ]);
-    expect(steps[2].className).toContain("story-step-active");
+    expect(steps[2]).toHaveAttribute("data-step-state", "active");
     await user.click(screen.getAllByRole("button", { name: "Details" })[0]);
     const story = await screen.findByLabelText("What happened");
     expect(story).toHaveTextContent("Revision 4");

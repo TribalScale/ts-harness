@@ -1,12 +1,114 @@
 import { useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { ToneBadge, type BadgeTone } from "../components/ToneBadge";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { borderVars, colorVars, fontWeightVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { apiFetch } from "../api/client";
 import type { ComputeDetail, CurrentRun, StepTiming, StoryEvent, StoryFinding, TicketStoryResponse } from "../api/types";
 import { TakeOverPanel } from "../inbox/TakeOverPanel";
 import { FileFeed } from "./FileFeed";
 import { stripAnsi } from "./liveFormat";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
+import { SegmentBar } from "./TimeBar";
 
 const POLL_MS = 10000;
+
+const pulse = stylex.keyframes({ "50%": { opacity: 0.55 } });
+
+const styles = stylex.create({
+  story: { minWidth: 0 },
+  minZero: { minWidth: 0 },
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  wrap: { overflowWrap: "anywhere" },
+  // A cost with the compute numbers on hover.
+  hint: { textDecorationLine: "underline", textDecorationStyle: "dotted", cursor: "help" },
+  phase: {
+    display: "grid",
+    gridTemplateColumns: "1.2rem minmax(9rem, 13rem) 1fr",
+    alignItems: "baseline",
+    columnGap: spacingVars["--spacing-1"],
+    color: colorVars["--color-text-primary"],
+  },
+  todo: { color: colorVars["--color-text-secondary"] },
+  activePhase: { fontWeight: fontWeightVars["--font-weight-semibold"] },
+  mark: { color: colorVars["--color-text-secondary"] },
+  markDone: { color: colorVars["--color-text-success"] },
+  markActive: {
+    color: colorVars["--color-accent"],
+    animationName: { default: pulse, "@media (prefers-reduced-motion: reduce)": "none" },
+    animationDuration: "1.6s",
+    animationTimingFunction: "ease-in-out",
+    animationIterationCount: "infinite",
+  },
+  steps: {
+    gridColumn: "2 / -1",
+    marginBlock: spacingVars["--spacing-0-5"],
+    paddingInlineStart: spacingVars["--spacing-2"],
+    borderInlineStartWidth: "2px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colorVars["--color-border"],
+    fontWeight: fontWeightVars["--font-weight-normal"],
+  },
+  step: {
+    display: "flex",
+    justifyContent: "space-between",
+    gap: spacingVars["--spacing-4"],
+    color: colorVars["--color-text-secondary"],
+    fontSize: "0.92em",
+  },
+  stepActive: { color: colorVars["--color-text-primary"], fontWeight: fontWeightVars["--font-weight-semibold"] },
+  event: {
+    display: "grid",
+    gridTemplateColumns: "6.5rem 1rem minmax(0, 1fr)",
+    gap: spacingVars["--spacing-2"],
+    paddingBlock: spacingVars["--spacing-2"],
+    borderTopWidth: { default: borderVars["--border-width"], ":first-child": 0 },
+    borderTopStyle: "solid",
+    borderTopColor: colorVars["--color-border"],
+  },
+  dot: {
+    width: "0.6rem",
+    height: "0.6rem",
+    marginTop: "0.35rem",
+    borderRadius: radiusVars["--radius-full"],
+    backgroundColor: colorVars["--color-border-emphasized"],
+  },
+  dotOk: { backgroundColor: colorVars["--color-success"] },
+  dotBad: { backgroundColor: colorVars["--color-error"] },
+  dotYou: { backgroundColor: colorVars["--color-icon-orange"] },
+  dotRunning: {
+    backgroundColor: colorVars["--color-accent"],
+    animationName: { default: pulse, "@media (prefers-reduced-motion: reduce)": "none" },
+    animationDuration: "1.6s",
+    animationTimingFunction: "ease-in-out",
+    animationIterationCount: "infinite",
+  },
+  meta: { marginInlineStart: "auto" },
+  guidance: {
+    paddingBlock: spacingVars["--spacing-1"],
+    paddingInline: spacingVars["--spacing-2"],
+    borderInlineStartWidth: "3px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colorVars["--color-border-emphasized"],
+    backgroundColor: colorVars["--color-background-muted"],
+    whiteSpace: "pre-wrap",
+  },
+  bad: { color: colorVars["--color-text-error"] },
+  finding: {
+    paddingBlock: spacingVars["--spacing-1-5"],
+    paddingInline: spacingVars["--spacing-2"],
+    borderWidth: borderVars["--border-width"],
+    borderStyle: "solid",
+    borderColor: colorVars["--color-border"],
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-background-card"],
+  },
+});
 const FINDINGS_SHOWN = 2;
 
 export const PHASES: Array<{ key: string; label: string }> = [
@@ -60,10 +162,10 @@ export function RunCost({ event }: { event: StoryEvent }) {
   const model = event.model_cost_usd ?? event.cost_usd;
   const compute = event.compute_cost_usd;
   if (model == null && compute == null) return null;
-  if (compute == null) return <span className="story-cost">{money(model)}</span>;
+  if (compute == null) return <Text type="inherit">{money(model)}</Text>;
   const total = event.total_cost_usd ?? (model || 0) + compute;
   return (
-    <span className="story-cost" title={computeTitle(event.compute)}>
+    <span title={computeTitle(event.compute)} {...stylex.props(styles.hint)}>
       model {money(model ?? 0)} · compute {money(compute)} · total {money(total)}
     </span>
   );
@@ -102,19 +204,29 @@ function reviewLine(event: StoryEvent): string {
   return `Pre-push review: ${open} blocking issue${open === 1 ? "" : "s"} left for code review`;
 }
 
+const SEVERITY_BADGE: Record<string, BadgeTone> = { blocker: "error", major: "error", high: "error", minor: "warning", medium: "warning" };
+
+function Severity({ severity }: { severity: string }) {
+  return <ToneBadge tone={SEVERITY_BADGE[severity] || "neutral"} label={severity.toUpperCase()} />;
+}
+
 function FindingItem({ finding }: { finding: StoryFinding }) {
   const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "";
   return (
-    <li className="story-finding">
-      <div className="story-finding-head">
-        {finding.severity && (
-          <span className={`story-severity story-severity-${finding.severity}`}>{finding.severity}</span>
+    <VStack as="li" gap={1} data-testid="story-finding" xstyle={styles.finding}>
+      <HStack gap={1.5} wrap="wrap" align="center">
+        {finding.severity && <Severity severity={finding.severity} />}
+        {finding.category && <Text type="supporting">{finding.category}</Text>}
+        {where && (
+          <Text type="code" xstyle={styles.wrap}>
+            {where}
+          </Text>
         )}
-        {finding.category && <span className="muted">{finding.category}</span>}
-        {where && <code className="story-finding-where">{where}</code>}
-      </div>
-      <p className="story-finding-message">{finding.message}</p>
-    </li>
+      </HStack>
+      <Text as="p" type="supporting" color="primary" xstyle={styles.wrap}>
+        {finding.message}
+      </Text>
+    </VStack>
   );
 }
 
@@ -124,21 +236,27 @@ function Findings({ findings, others }: { findings: StoryFinding[]; others?: num
   const shown = all ? findings : findings.slice(0, FINDINGS_SHOWN);
   const hidden = findings.length - shown.length;
   return (
-    <div className="story-findings">
-      <ul>
+    <VStack gap={1.5} paddingBlockStart={1.5}>
+      <VStack as="ul" gap={1.5} xstyle={styles.plainList}>
         {shown.map((finding, index) => (
           <FindingItem key={index} finding={finding} />
         ))}
-      </ul>
+      </VStack>
       {hidden > 0 && (
-        <button type="button" className="link-button" onClick={() => setAll(true)}>
-          Show {hidden} more
-        </button>
+        <HStack>
+          <Button variant="ghost" size="sm" label={`Show ${hidden} more`} onClick={() => setAll(true)} />
+        </HStack>
       )}
-      {!!others && <p className="muted">Plus {others} non-blocking finding{others === 1 ? "" : "s"} on the PR.</p>}
-    </div>
+      {!!others && (
+        <Text type="supporting">
+          Plus {others} non-blocking finding{others === 1 ? "" : "s"} on the PR.
+        </Text>
+      )}
+    </VStack>
   );
 }
+
+const PHASE_MARK: Record<string, string> = { done: "✓", active: "●", todo: "○" };
 
 /** The running coding job: each phase done, the one in progress, and those still to come. */
 export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
@@ -146,53 +264,65 @@ export function CurrentRunBreakdown({ run }: { run: CurrentRun }) {
   const phases = run.pre_push_review === false ? PHASES.filter((p) => p.key !== "review") : PHASES;
   const currentIndex = phases.findIndex((p) => p.key === current);
   return (
-    <section className="story-current" aria-label="Current coding run">
-      <div className="story-current-head">
-        <strong>{run.title}</strong>
-        {run.model && <span> on {run.model}</span>}
-        <span className="muted">
+    <VStack as="section" gap={2} aria-label="Current coding run" role="region">
+      <Text>
+        <Text type="inherit" weight="semibold">
+          {run.title}
+        </Text>
+        {run.model && <Text type="inherit"> on {run.model}</Text>}
+        <Text type="supporting">
           {" "}
           · {run.queued ? "queued for a coding slot" : `running ${preciseDuration(run.seconds)}`}
-        </span>
-      </div>
+        </Text>
+      </Text>
       {!run.queued && (
-        <ol className="story-phases">
+        <VStack as="ol" gap={1} xstyle={styles.plainList}>
           {phases.map((phase, index) => {
             const done = run.done?.[phase.key];
             const active = phase.key === current;
             const state = active ? "active" : done != null || (currentIndex >= 0 && index < currentIndex) ? "done" : "todo";
             const steps = stepsFor(run.steps, phase.key, active);
             return (
-              <li key={phase.key} className={`story-phase story-phase-${state}`}>
-                <span className="story-phase-mark" aria-hidden="true">
-                  {state === "done" ? "✓" : state === "active" ? "●" : "○"}
+              <li
+                key={phase.key}
+                data-phase-state={state}
+                {...stylex.props(styles.phase, state === "todo" && styles.todo, active && styles.activePhase)}
+              >
+                <span aria-hidden="true" {...stylex.props(styles.mark, state === "done" && styles.markDone, active && styles.markActive)}>
+                  {PHASE_MARK[state]}
                 </span>
-                <span className="story-phase-label">{phase.label}</span>
-                <span className="story-phase-time">
+                <Text type="inherit">{phase.label}</Text>
+                <Text type="inherit" hasTabularNumbers>
                   {active
                     ? `${preciseDuration(run.phase_seconds)}${run.detail && !steps.length ? ` · ${stripAnsi(run.detail)}` : ""}`
                     : done != null
                       ? preciseDuration(done)
                       : ""}
-                </span>
+                </Text>
                 {steps.length > 0 && (
-                  <ul className="story-steps">
+                  <VStack as="ul" gap={0.5} xstyle={[styles.plainList, styles.steps]}>
                     {steps.map((step, i) => (
-                      <li key={`${step.label}-${i}`} className={step.active ? "story-step story-step-active" : "story-step"}>
-                        <span className="story-step-label">{stripAnsi(step.label)}</span>
-                        <span className="story-step-time">{preciseDuration(step.seconds)}</span>
+                      <li
+                        key={`${step.label}-${i}`}
+                        data-step-state={step.active ? "active" : "done"}
+                        {...stylex.props(styles.step, step.active && styles.stepActive)}
+                      >
+                        <Text type="inherit">{stripAnsi(step.label)}</Text>
+                        <Text type="inherit" hasTabularNumbers>
+                          {preciseDuration(step.seconds)}
+                        </Text>
                       </li>
                     ))}
-                  </ul>
+                  </VStack>
                 )}
               </li>
             );
           })}
-        </ol>
+        </VStack>
       )}
-      {!run.queued && !current && <p className="muted">Waiting for the worker's first progress report.</p>}
+      {!run.queued && !current && <Text type="supporting">Waiting for the worker's first progress report.</Text>}
       {!run.queued && run.job_id && <FileFeed jobId={run.job_id} title="File changes" />}
-    </section>
+    </VStack>
   );
 }
 
@@ -219,37 +349,63 @@ function EventRow({ event }: { event: StoryEvent }) {
   ].filter(Boolean);
   const cost = <RunCost event={event} />;
   const review = reviewLine(event);
+  const dot =
+    event.status === "running"
+      ? styles.dotRunning
+      : event.kind === "wait" || event.kind === "decision"
+        ? styles.dotYou
+        : event.status === "ok"
+          ? styles.dotOk
+          : event.status === "blocked" || event.status === "failed"
+            ? styles.dotBad
+            : null;
   return (
-    <li className={`story-event story-event-${event.status} story-kind-${event.kind}`}>
-      <span className="story-time">{localTime(event.at)}</span>
-      <span className="story-dot" aria-hidden="true" />
-      <div className="story-body">
-        <div className="story-title">
-          <strong>{event.title}</strong>
+    <li data-status={event.status} data-kind={event.kind} {...stylex.props(styles.event)}>
+      <Text type="supporting" hasTabularNumbers>
+        {localTime(event.at)}
+      </Text>
+      <span aria-hidden="true" {...stylex.props(styles.dot, dot)} />
+      <VStack gap={0.5} xstyle={styles.minZero}>
+        <HStack gap={1} wrap="wrap" align="start">
+          <Text weight="semibold">{event.title}</Text>
           {event.subtitle && event.kind !== "decision" && event.kind !== "paused" && (
-            <span className="muted"> · {event.subtitle}</span>
+            <Text type="supporting"> · {event.subtitle}</Text>
           )}
           {(meta.length > 0 || event.kind === "coding") && (
-            <span className="story-meta">
+            <Text type="supporting" hasTabularNumbers xstyle={styles.meta}>
               {meta.join(" · ")}
               {meta.length > 0 && (event.cost_usd != null || event.compute_cost_usd != null) ? " · " : ""}
               {cost}
-            </span>
+            </Text>
           )}
-        </div>
+        </HStack>
         {(event.kind === "decision" || event.kind === "paused") && event.subtitle && (
-          <p className="story-guidance">{event.subtitle}</p>
+          <Text as="p" type="supporting" xstyle={styles.guidance}>
+            {event.subtitle}
+          </Text>
         )}
-        {event.phases && <p className="story-detail">{phaseLine(event.phases)}</p>}
+        {event.phases && (
+          <Text as="p" type="supporting">
+            {phaseLine(event.phases)}
+          </Text>
+        )}
         {stepLines(event.steps).map((line) => (
-          <p key={line} className="story-detail muted">
+          <Text as="p" key={line} type="supporting">
             {line}
-          </p>
+          </Text>
         ))}
-        {review && <p className="story-detail">{review}</p>}
-        {event.outcome && <p className={event.status === "failed" ? "story-detail story-bad" : "story-detail"}>{event.outcome}</p>}
+        {review && (
+          <Text as="p" type="supporting">
+            {review}
+          </Text>
+        )}
+        {event.outcome && (
+          <Text as="p" type="supporting" xstyle={event.status === "failed" ? styles.bad : undefined}>
+            {event.outcome}
+          </Text>
+        )}
         {event.findings && <Findings findings={event.findings} others={event.other_findings} />}
-      </div>
+      </VStack>
     </li>
   );
 }
@@ -310,46 +466,51 @@ export function TicketStory({
   const own = useTicketStory(programId, workflowId, story === undefined);
   const { data, error } = story ?? own;
 
-  if (error) return <div className="error-banner" role="alert">{error}</div>;
+  if (error) return <ErrorBanner message={error} />;
   if (!data) return <LoadingState label="Loading ticket story" />;
   const totals = data.totals || [];
   const events = data.events || [];
   const total = totals.reduce((sum, t) => sum + t.seconds, 0);
   return (
-    <div className="ticket-story">
+    <VStack gap={3} paddingBlockStart={3} xstyle={styles.story}>
       {totals.length > 0 && (
-        <section className="story-totals" aria-label="Where the time went">
-          <div className="board-totals-bar">
-            {totals.map((t) => (
-              <span
-                key={t.category}
-                className={`story-bar-${t.category}`}
-                style={{ width: `${Math.max(1, t.share * 100)}%` }}
-                title={`${t.label}: ${preciseDuration(t.seconds)}`}
-              />
-            ))}
-          </div>
-          <p className="story-totals-legend">
+        <VStack as="section" gap={1} aria-label="Where the time went">
+          <SegmentBar
+            size="sm"
+            parts={totals.map((t) => ({
+              key: t.category,
+              category: t.category,
+              share: t.share,
+              title: `${t.label}: ${preciseDuration(t.seconds)}`,
+            }))}
+          />
+          <Text as="p" type="supporting">
             {totals.map((t) => `${t.label} ${preciseDuration(t.seconds)}`).join(" · ")}
             {` · total ${preciseDuration(total)}`}
             {storyCost(data)}
-          </p>
+          </Text>
           {data.compute_runs ? (
-            <p className="muted story-cost-note">
+            <Text as="p" type="supporting">
               Compute: {data.compute_minutes ?? 0} min of coding worker time over {data.compute_runs} run
               {data.compute_runs === 1 ? "" : "s"}, an estimate at list prices; hover a run's cost for its size and price.
-            </p>
+            </Text>
           ) : null}
-        </section>
+        </VStack>
       )}
-      {data.current_run && !hideCurrentRun && <CurrentRunBreakdown run={data.current_run} />}
-      <ol className="story-events" aria-label="What happened">
+      {data.current_run && !hideCurrentRun && (
+        <Card variant="muted" padding={3}>
+          <CurrentRunBreakdown run={data.current_run} />
+        </Card>
+      )}
+      <VStack as="ol" gap={0} aria-label="What happened" xstyle={styles.plainList}>
         {events.map((event, index) => (
           <EventRow key={`${event.at}-${index}`} event={event} />
         ))}
-      </ol>
+      </VStack>
       {events.some((e) => e.kind === "wait" && e.status === "running") && <TakeOverPanel workflowId={workflowId} />}
-      <p className="muted story-footnote">Times are in your local time.</p>
-    </div>
+      <Text as="p" type="supporting">
+        Times are in your local time.
+      </Text>
+    </VStack>
   );
 }

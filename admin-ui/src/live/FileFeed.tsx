@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as stylex from "@stylexjs/stylex";
 import { colorVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { Badge } from "@astryxdesign/core/Badge";
@@ -47,11 +47,33 @@ export function eventSummary(event: FileEvent): string {
   return event.path;
 }
 
+/**
+ * A path that breaks after its slashes (and around the rename arrow) before it breaks inside a
+ * name, so a long path on a phone wraps at a folder rather than leaving one letter on a new line.
+ */
+export function BreakablePath({ text }: { text: string }) {
+  const parts = text.split(/(\/| → )/);
+  return (
+    <>
+      {parts.map((part, index) =>
+        part === "/" || part === " → " ? (
+          <Fragment key={index}>
+            {part}
+            <wbr />
+          </Fragment>
+        ) : (
+          <Fragment key={index}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
 const styles = stylex.create({
   added: { color: colorVars["--color-text-success"] },
   removed: { color: colorVars["--color-text-error"] },
   // A long path breaks anywhere instead of pushing past the row on a phone.
-  path: { overflowWrap: "anywhere", minWidth: 0 },
+  path: { overflowWrap: "break-word", wordBreak: "normal", minWidth: 0 },
 });
 
 /** "+34 −8" in green and red, or nothing when no lines changed. */
@@ -81,7 +103,7 @@ function FileRow({ event, now }: { event: FileEvent; now: number }) {
       label={
         <Text type="code" xstyle={styles.path}>
           <Link href={`#/live/files/${event.id}`} type="inherit">
-            {eventSummary(event)}
+            <BreakablePath text={eventSummary(event)} />
           </Link>
         </Text>
       }
