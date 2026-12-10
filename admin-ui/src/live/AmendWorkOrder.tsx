@@ -1,7 +1,21 @@
 import { useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import type { WorkOrderAmendments } from "../api/types";
 import { hasPermission } from "../auth/session";
+import { ErrorBanner } from "../components/ErrorBanner";
+
+const styles = stylex.create({
+  // Inside a wrapping row of actions, the open form takes its own full line.
+  fullLine: { flexBasis: "100%", width: "100%", minWidth: 0 },
+  history: { margin: 0, paddingInlineStart: "1.2rem" },
+  wrap: { overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
+});
 
 /**
  * "Amend work order" on a ticket: append a `## Scope amendment (by <you>, <date>)` to its work
@@ -54,42 +68,48 @@ export function AmendWorkOrder({ workflowId, label, onDone }: { workflowId: stri
   if (!hasPermission("approve_gate")) return null;
   return (
     <>
-      <button type="button" className="link-button" aria-expanded={open} onClick={toggle}>
-        Amend work order
-      </button>
+      <Button variant="secondary" size="sm" label="Amend work order" aria-expanded={open} onClick={toggle} />
       {open && (
-        <div className="amend-work-order" aria-label={`Amend ${label}`}>
-          <label>
-            <span className="muted">
-              Added to the work order as a scope amendment with your name and today's date. It wins over the rest of the
-              work order for coding, code review and QA.
-            </span>
-            <textarea
-              rows={4}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              placeholder="For example: row surfaces (#F3F4F6) belong to PROJ-12; judge only the schedule blocks here."
+        <VStack gap={1.5} aria-label={`Amend ${label}`} role="group" xstyle={styles.fullLine}>
+          <TextArea
+            label="Scope amendment"
+            isLabelHidden
+            description="Added to the work order as a scope amendment with your name and today's date. It wins over the rest of the work order for coding, code review and QA."
+            rows={4}
+            value={text}
+            onChange={(value) => setText(value)}
+            placeholder="For example: row surfaces (#F3F4F6) belong to PROJ-12; judge only the schedule blocks here."
+            width="100%"
+          />
+          <HStack>
+            <Button
+              variant="primary"
+              size="sm"
+              label={saving ? "Amending…" : "Add amendment"}
+              isDisabled={saving || !text.trim()}
+              onClick={() => void submit()}
             />
-          </label>
-          <button type="button" disabled={saving || !text.trim()} onClick={() => void submit()}>
-            {saving ? "Amending…" : "Add amendment"}
-          </button>
-          {done && <div className="muted" role="status">{done}</div>}
-          {error && <div className="error-banner" role="alert">{error}</div>}
+          </HStack>
+          {done && (
+            <Text type="supporting" role="status">
+              {done}
+            </Text>
+          )}
+          {error && <ErrorBanner message={error} />}
           {history && history.amendments.length > 0 && (
-            <ol className="amend-history" aria-label={`${label} amendments`}>
+            <VStack as="ol" gap={1.5} aria-label={`${label} amendments`} xstyle={styles.history}>
               {history.amendments.map((item) => (
-                <li key={item.id}>
-                  <div className="muted">
+                <VStack as="li" key={item.id} gap={0.5}>
+                  <Text type="supporting">
                     {item.person} · {item.date}
                     {item.source === "pr_comment" ? " · from a PR comment" : ""}
-                  </div>
-                  <div>{item.text}</div>
-                </li>
+                  </Text>
+                  <Text xstyle={styles.wrap}>{item.text}</Text>
+                </VStack>
               ))}
-            </ol>
+            </VStack>
           )}
-        </div>
+        </VStack>
       )}
     </>
   );

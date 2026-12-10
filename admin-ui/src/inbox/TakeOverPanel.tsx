@@ -1,8 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Card } from "@astryxdesign/core/Card";
+import { Collapsible } from "@astryxdesign/core/Collapsible";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Link } from "@astryxdesign/core/Link";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
 import { apiFetch } from "../api/client";
 import type { TakeOver, TakeOverCommand } from "../api/types";
 import { Button } from "../components/Button";
+import { ErrorBanner } from "../components/ErrorBanner";
+import { LoadingState } from "../components/LoadingState";
 import { stripAnsi } from "../format/ansi";
+import { SectionLabel } from "../components/SectionLabel";
+import { ToneBadge, type BadgeTone } from "../components/ToneBadge";
+
+const styles = stylex.create({
+  plainList: { listStyle: "none", margin: 0, padding: 0 },
+  wrap: { overflowWrap: "anywhere", minWidth: 0 },
+  pre: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: 0 },
+});
+
+/** Finding severity: blockers and majors read red, minors orange, the rest grey. */
+const SEVERITY_TONE: Record<string, BadgeTone> = { blocker: "error", major: "error", high: "error", minor: "warning", medium: "warning" };
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -10,6 +32,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     <Button
       variant="ghost"
       size="sm"
+      type="button"
       aria-label={`Copy: ${label}`}
       onClick={async () => {
         try {
@@ -28,13 +51,15 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 function CommandRow({ command }: { command: TakeOverCommand }) {
   return (
-    <li className="takeover-command">
-      <span className="muted">{command.label}</span>
-      <div className="takeover-command-line">
-        <code className="mono">{command.command}</code>
+    <VStack as="li" gap={0.5}>
+      <Text type="supporting">{command.label}</Text>
+      <HStack gap={2} align="center" hAlign="between">
+        <Text type="code" xstyle={styles.wrap}>
+          {command.command}
+        </Text>
         <CopyButton text={command.command} label={command.label} />
-      </div>
-    </li>
+      </HStack>
+    </VStack>
   );
 }
 
@@ -43,81 +68,98 @@ export function TakeOverDetails({ data }: { data: TakeOver }) {
   const commands = data.commands || [];
   const all = commands.map((c) => c.command).join("\n");
   return (
-    <div className="takeover">
-      <dl className="takeover-facts">
-        {data.repo_url && (
-          <>
-            <dt>Repository</dt>
-            <dd>
-              <code className="mono">{data.repo || data.repo_url}</code>
-            </dd>
-          </>
-        )}
-        <dt>Branch</dt>
-        <dd>
-          {data.branch ? <code className="mono">{data.branch}</code> : <span className="muted">No PR branch recorded yet.</span>}
-          {data.base_branch && <span className="muted"> (into {data.base_branch})</span>}
-        </dd>
-        {data.pr_url && (
-          <>
-            <dt>Pull request</dt>
-            <dd>
-              <a href={data.pr_url} target="_blank" rel="noreferrer">
-                {data.pr_url}
-              </a>
-            </dd>
-          </>
-        )}
-      </dl>
+    <VStack gap={4}>
+      <MetadataList>
+        {data.repo_url ? (
+          <MetadataListItem label="Repository">
+            <Text type="code" xstyle={styles.wrap}>
+              {data.repo || data.repo_url}
+            </Text>
+          </MetadataListItem>
+        ) : null}
+        <MetadataListItem label="Branch">
+          {data.branch ? (
+            <Text type="code" xstyle={styles.wrap}>
+              {data.branch}
+            </Text>
+          ) : (
+            <Text type="supporting">No PR branch recorded yet.</Text>
+          )}
+          {data.base_branch && <Text type="supporting"> (into {data.base_branch})</Text>}
+        </MetadataListItem>
+        {data.pr_url ? (
+          <MetadataListItem label="Pull request">
+            <Link href={data.pr_url} target="_blank" xstyle={styles.wrap}>
+              {data.pr_url}
+            </Link>
+          </MetadataListItem>
+        ) : null}
+      </MetadataList>
       {commands.length > 0 && (
-        <section aria-label="Commands">
-          <div className="takeover-commands-head">
-            <h4>Commands</h4>
+        <VStack as="section" gap={2} aria-label="Commands">
+          <HStack gap={2} align="center" hAlign="between">
+            <Heading level={4}>Commands</Heading>
             <CopyButton text={all} label="all commands" />
-          </div>
-          <ol className="takeover-commands">
+          </HStack>
+          <VStack as="ol" gap={2} xstyle={styles.plainList}>
             {commands.map((command, index) => (
               <CommandRow key={`${command.command}-${index}`} command={command} />
             ))}
-          </ol>
+          </VStack>
           {!data.install_commands_known && (
-            <p className="muted">
+            <Text as="p" type="supporting">
               The last run did not record how dependencies install; use the repo's usual install step.
-            </p>
+            </Text>
           )}
-          <p className="muted">The checks are the ones the harness ran on the last coding run.</p>
-        </section>
+          <Text as="p" type="supporting">
+            The checks are the ones the harness ran on the last coding run.
+          </Text>
+        </VStack>
       )}
       {data.findings?.length > 0 && (
-        <section aria-label="Blocking findings">
-          <h4>Blocking findings{data.findings_source ? ` (${data.findings_source})` : ""}</h4>
-          <ul className="takeover-findings">
+        <VStack as="section" gap={2} aria-label="Blocking findings">
+          <Heading level={4}>Blocking findings{data.findings_source ? ` (${data.findings_source})` : ""}</Heading>
+          <VStack as="ul" gap={1.5} xstyle={styles.plainList}>
             {data.findings.map((finding, index) => {
               const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "";
               return (
-                <li key={index}>
-                  {finding.severity && <span className={`story-severity story-severity-${finding.severity}`}>{finding.severity}</span>}{" "}
-                  {where && <code className="mono">{where}</code>} {stripAnsi(finding.message)}
-                </li>
+                <HStack as="li" key={index} gap={2} align="center" wrap="wrap">
+                  {finding.severity && (
+                    <ToneBadge tone={SEVERITY_TONE[finding.severity] || "neutral"} label={finding.severity} />
+                  )}
+                  {where && (
+                    <Text type="code" xstyle={styles.wrap}>
+                      {where}
+                    </Text>
+                  )}
+                  <Text xstyle={styles.wrap}>{stripAnsi(finding.message)}</Text>
+                </HStack>
               );
             })}
-          </ul>
-        </section>
+          </VStack>
+        </VStack>
       )}
       {data.work_order?.text && (
-        <details className="takeover-work-order">
-          <summary>Work order{data.work_order.id ? ` ${data.work_order.id}` : ""}</summary>
-          <pre className="mono">{data.work_order.text}</pre>
-          {data.work_order.truncated && <p className="muted">Shortened; the full text is on the ticket.</p>}
-        </details>
+        <Collapsible
+          defaultIsOpen={false}
+          chevronPosition="start"
+          trigger={<Text weight="medium">Work order{data.work_order.id ? ` ${data.work_order.id}` : ""}</Text>}
+        >
+          <VStack gap={1}>
+            <Text as="div" type="code" xstyle={styles.pre}>
+              {data.work_order.text}
+            </Text>
+            {data.work_order.truncated && <Text type="supporting">Shortened; the full text is on the ticket.</Text>}
+          </VStack>
+        </Collapsible>
       )}
       {data.next_step && (
-        <section aria-label="After you push">
-          <h4>After you push a fix</h4>
-          <p>{data.next_step}</p>
-        </section>
+        <VStack as="section" gap={1} aria-label="After you push">
+          <Heading level={4}>After you push a fix</Heading>
+          <Text as="p">{data.next_step}</Text>
+        </VStack>
       )}
-    </div>
+    </VStack>
   );
 }
 
@@ -157,31 +199,30 @@ export function TakeOverPanel({
   }, [workflowId, taskId]);
 
   return (
-    <section className="detail-card takeover-card" aria-label={title}>
-      <div className="takeover-head">
-        <h3>{title}</h3>
-        <Button
-          variant="secondary"
-          size="sm"
-          aria-expanded={open}
-          onClick={() => {
-            const next = !open;
-            setOpen(next);
-            if (next && !data) void load();
-          }}
-        >
-          {open ? "Hide" : title}
-        </Button>
-      </div>
-      {note && <p className="muted takeover-note">{note}</p>}
-      {!open && <p className="muted">{hint}</p>}
-      {open && error && (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
-      )}
-      {open && !error && !data && <p className="muted">Loading…</p>}
-      {open && data && <TakeOverDetails data={data} />}
-    </section>
+    <Card padding={4} role="region" aria-label={title}>
+      <VStack gap={2}>
+        <HStack gap={2} align="center" hAlign="between" wrap="wrap">
+          <SectionLabel level={3}>{title}</SectionLabel>
+          <Button
+            variant="secondary"
+            size="sm"
+            type="button"
+            aria-expanded={open}
+            onClick={() => {
+              const next = !open;
+              setOpen(next);
+              if (next && !data) void load();
+            }}
+          >
+            {open ? "Hide" : title}
+          </Button>
+        </HStack>
+        {note && <Text type="supporting">{note}</Text>}
+        {!open && <Text type="supporting">{hint}</Text>}
+        {open && error && <ErrorBanner message={error} />}
+        {open && !error && !data && <LoadingState label="Loading the take-over details" size="inline" />}
+        {open && data && <TakeOverDetails data={data} />}
+      </VStack>
+    </Card>
   );
 }

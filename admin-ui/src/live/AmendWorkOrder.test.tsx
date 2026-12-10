@@ -32,11 +32,11 @@ describe("Amend work order", () => {
     expect(await screen.findByText("Toolbar belongs to PROJ-13.")).toBeInTheDocument();
     expect(screen.getByText(/@dana · 2026-11-19 · from a PR comment/)).toBeInTheDocument();
     const submit = screen.getByRole("button", { name: "Add amendment" });
-    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByRole("textbox"), "Rows belong to PROJ-12.");
     await user.click(submit);
     expect(posted[0]).toBe(JSON.stringify({ workflow_id: "wf-1", text: "Rows belong to PROJ-12." }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Amended PROJ-11.");
+    expect(await screen.findByText(/Amended PROJ-11\./)).toHaveAttribute("role", "status");
     expect(await screen.findByText("Rows belong to PROJ-12.")).toBeInTheDocument();
   });
 

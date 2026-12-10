@@ -1,6 +1,13 @@
 import { useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { borderVars, colorVars, radiusVars, spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { apiFetch } from "../api/client";
 import type { PauseEntry, PauseResult, PauseScope } from "../api/types";
+import { ErrorBanner } from "../components/ErrorBanner";
 
 const SCOPE_TEXT: Record<string, string> = {
   ticket: "this ticket",
@@ -8,6 +15,24 @@ const SCOPE_TEXT: Record<string, string> = {
   program: "its program",
   global: "all coding",
 };
+
+const styles = stylex.create({
+  badge: {
+    paddingBlock: spacingVars["--spacing-1"],
+    paddingInline: spacingVars["--spacing-2"],
+    borderInlineStartWidth: "3px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: colorVars["--color-warning"],
+    borderRadius: radiusVars["--radius-inner"],
+    backgroundColor: colorVars["--color-warning-muted"],
+    color: colorVars["--color-on-warning-muted"],
+  },
+  // Inside a wrapping row of actions, the open form takes its own full line.
+  fullLine: { flexBasis: "100%", width: "100%", minWidth: 0 },
+  control: { display: "contents" },
+  reason: { minWidth: "12rem", maxWidth: "100%" },
+  border: { borderWidth: borderVars["--border-width"] },
+});
 
 /** "Paused (its program) by alice@example.com at 2026-11-28 10:15". */
 export function pauseText(entry: PauseEntry, opts: { own?: boolean } = {}): string {
@@ -19,16 +44,19 @@ export function pauseText(entry: PauseEntry, opts: { own?: boolean } = {}): stri
 /** Who paused it and when, with the reason when one was given. */
 export function PauseBadge({ entry, own = false }: { entry: PauseEntry; own?: boolean }) {
   return (
-    <div className="pause-badge" role="status">
-      <strong>{pauseText(entry, { own })}</strong>
-      {entry.reason && <span className="muted"> · {entry.reason}</span>}
-    </div>
+    <Text as="div" role="status" type="supporting" display="block" xstyle={styles.badge}>
+      <Text type="inherit" weight="semibold">
+        {pauseText(entry, { own })}
+      </Text>
+      {entry.reason && <Text type="inherit"> · {entry.reason}</Text>}
+    </Text>
   );
 }
 
 /**
  * Pause or resume a ticket (or ticket queue), a program, or all coding. Steps already running
  * finish; the next coding run waits. Pausing twice or resuming something not paused is a no-op.
+ * The buttons are small secondary Buttons; the reason row takes a full line in a wrapping row.
  */
 export function PauseButton({
   scope,
@@ -70,42 +98,44 @@ export function PauseButton({
 
   const noun = scope === "global" ? "all coding" : label || "it";
   return (
-    <span className="pause-control">
+    <>
       {paused ? (
-        <button type="button" className="link-button" disabled={busy} onClick={() => void act("resume")}>
-          {busy ? "Resuming…" : `Resume ${noun}`}
-        </button>
+        <Button
+          variant="secondary"
+          size="sm"
+          label={busy ? "Resuming…" : `Resume ${noun}`}
+          isDisabled={busy}
+          onClick={() => void act("resume")}
+        />
       ) : asking ? (
-        <span className="pause-ask">
-          <input
-            type="text"
-            aria-label={`Reason for pausing ${noun} (optional)`}
+        <HStack gap={2} wrap="wrap" align="end" xstyle={styles.fullLine}>
+          <TextInput
+            label={`Reason for pausing ${noun} (optional)`}
+            isLabelHidden
+            size="sm"
             placeholder="Reason (optional)"
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={(value) => setReason(value)}
+            containerXstyle={styles.reason}
           />
-          <button type="button" className="link-button" disabled={busy} onClick={() => void act("pause")}>
-            {busy ? "Pausing…" : "Confirm pause"}
-          </button>
-          <button type="button" className="link-button" disabled={busy} onClick={() => setAsking(false)}>
-            Cancel
-          </button>
-        </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            label={busy ? "Pausing…" : "Confirm pause"}
+            isDisabled={busy}
+            onClick={() => void act("pause")}
+          />
+          <Button variant="ghost" size="sm" label="Cancel" isDisabled={busy} onClick={() => setAsking(false)} />
+        </HStack>
       ) : (
-        <button type="button" className="link-button" onClick={() => setAsking(true)}>
-          {`Pause ${noun}`}
-        </button>
+        <Button variant="secondary" size="sm" label={`Pause ${noun}`} onClick={() => setAsking(true)} />
       )}
       {message && (
-        <span className="muted pause-message" role="status">
+        <Text type="supporting" role="status">
           {message}
-        </span>
+        </Text>
       )}
-      {error && (
-        <span className="error-banner" role="alert">
-          {error}
-        </span>
-      )}
-    </span>
+      {error && <ErrorBanner message={error} />}
+    </>
   );
 }

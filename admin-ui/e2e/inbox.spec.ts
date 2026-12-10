@@ -3,7 +3,7 @@ import { proposalItem, stuckItem } from "./fixtures";
 import { mockApi } from "./mockApi";
 
 function row(page: import("@playwright/test").Page, title: string) {
-  return page.locator("button.ibx-card", { hasText: title });
+  return page.getByTestId("inbox-card").filter({ hasText: title });
 }
 
 // Cards read in plain words: a gate by what it approves, a stuck step by its step.

@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import * as stylex from "@stylexjs/stylex";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Link } from "@astryxdesign/core/Link";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
+import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
+import { spacingVars } from "@astryxdesign/core/theme/tokens.stylex";
 import { apiFetch } from "../api/client";
 import type { LiveItem, LiveResponse } from "../api/types";
+import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
 import type { SemanticStatus } from "../components/StatusPill";
 import { HistoryView } from "./HistoryView";
@@ -11,9 +18,18 @@ import { FileEventPage } from "./FileEventPage";
 import { FileFeed } from "./FileFeed";
 import { modelLabel } from "./liveFormat";
 import { NowView } from "./NowView";
-import "./live.css";
 
 const POLL_MS = 10000;
+
+const styles = stylex.create({
+  // Room between the page and the sidebar (the console's main area has no padding of its own).
+  page: {
+    boxSizing: "border-box",
+    minWidth: 0,
+    paddingBlock: { default: spacingVars["--spacing-6"], "@media (max-width: 640px)": spacingVars["--spacing-4"] },
+    paddingInline: { default: spacingVars["--spacing-7"], "@media (max-width: 640px)": spacingVars["--spacing-4"] },
+  },
+});
 
 export const WAITING_LABELS: Record<LiveItem["waiting_on"], string> = {
   you: "Waiting for you",
@@ -77,18 +93,18 @@ export function LivePage({
   }, [load, tab]);
 
   return (
-    <div className="page live-page">
-      <header className="page-header">
-        <h2>Live</h2>
-        <p className="muted">{TAB_INTROS[tab]}</p>
-      </header>
+    <VStack gap={2} xstyle={styles.page}>
+      <VStack as="header" gap={0.5}>
+        <Heading level={2}>Live</Heading>
+        <Text type="supporting">{TAB_INTROS[tab]}</Text>
+      </VStack>
       <TabList role="tablist" aria-label="Live views" value={tab} onChange={(key) => onTab?.(key as LiveTab)} hasDivider>
         {(["now", "files", "history", "metrics"] as const).map((key) => (
           <Tab key={key} value={key} label={TAB_LABELS[key]} panelId={`live-panel-${key}`} />
         ))}
       </TabList>
       {tab !== "now" && (
-        <VStack id={`live-panel-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]} gap={4} paddingBlockStart={5}>
+        <VStack id={`live-panel-${tab}`} role="tabpanel" aria-label={TAB_LABELS[tab]} gap={4} paddingBlockStart={3}>
           {tab === "files" &&
             (fileEventId ? <FileEventPage eventId={fileEventId} /> : <FileFeed all title="File changes in running tickets" />)}
           {tab === "history" && <HistoryView />}
@@ -96,20 +112,32 @@ export function LivePage({
         </VStack>
       )}
       {tab === "now" && (
-        <VStack id="live-panel-now" role="tabpanel" aria-label={TAB_LABELS.now} gap={4} paddingBlockStart={5}>
-          {error && <div className="error-banner" role="alert">{error}</div>}
+        <VStack id="live-panel-now" role="tabpanel" aria-label={TAB_LABELS.now} gap={4} paddingBlockStart={3}>
+          {error && <ErrorBanner message={error} />}
           {data?.paused && (
-            <div className="pause-banner" role="status">
-              <strong>All coding is paused.</strong> {data.paused.by ? `Paused by ${data.paused.by}` : ""}
-              {data.paused.at ? ` at ${new Date(data.paused.at).toLocaleString()}` : ""}
-              {data.paused.reason ? ` · ${data.paused.reason}` : ""}. Running steps finish; queued coding jobs wait.
-              An admin resumes it on the <a href="#/system">System page</a>.
-            </div>
+            <Banner
+              status="warning"
+              role="status"
+              collapsible={false}
+              title="All coding is paused."
+              description={
+                <>
+                  {data.paused.by ? `Paused by ${data.paused.by}` : ""}
+                  {data.paused.at ? ` at ${new Date(data.paused.at).toLocaleString()}` : ""}
+                  {data.paused.reason ? ` · ${data.paused.reason}` : ""}. Running steps finish; queued coding jobs wait. An
+                  admin resumes it on the{" "}
+                  <Link href="#/system" type="inherit">
+                    System page
+                  </Link>
+                  .
+                </>
+              }
+            />
           )}
           {!data && !error && <LoadingState label="Loading live work" size="page" />}
           {data && <NowView data={data} onChanged={() => void load()} />}
         </VStack>
       )}
-    </div>
+    </VStack>
   );
 }
