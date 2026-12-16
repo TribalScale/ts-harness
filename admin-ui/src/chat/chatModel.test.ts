@@ -6,10 +6,71 @@ import {
   assistantText,
   conversationMeta,
   conversationTitle,
+  currentStepWords,
+  mergeTranscript,
+  toolDoingWords,
   toolWords,
   transcriptEntries,
   type TranscriptMessage,
 } from "./chatModel";
+
+describe("while the assistant works", () => {
+  it("words a running tool from the same table as the activity lines", () => {
+    expect(toolWords("recall_memory")).toBe("Looked in memory");
+    expect(toolDoingWords("recall_memory")).toBe("Searching memory");
+    expect(toolDoingWords("start_program")).toBe("Starting a program");
+    expect(toolDoingWords("custom.lookup")).toBe("Using custom lookup");
+  });
+
+  it("names the current turn's latest tool call, and nothing from earlier turns", () => {
+    const earlier: TranscriptMessage[] = [
+      { id: "t0", role: "user", content: "First" },
+      { id: "t1", role: "assistant", content: "", tool_calls: [{ id: "a", function: { name: "recall_memory", arguments: "{}" } }] },
+    ];
+    expect(currentStepWords(earlier)).toBe("Searching memory");
+    const now: TranscriptMessage[] = [...earlier, { id: "t2", role: "user", content: "Next" }];
+    expect(currentStepWords(now)).toBe("");
+    now.push({
+      id: "t3",
+      role: "assistant",
+      content: "",
+      tool_calls: [{ id: "b", function: { name: "program_status", arguments: '{"ticket_key":"PROJ-12"}' } }],
+    });
+    expect(currentStepWords(now)).toBe("Checking a program · PROJ-12");
+  });
+
+  it("keeps a sent message until the server has it, then shows the server's copy once", () => {
+    const local: TranscriptMessage[] = [
+      { id: "transcript-0-user", role: "user", content: "Hi" },
+      { id: "transcript-1-assistant", role: "assistant", content: "Hello" },
+      { id: "local-1", role: "user", content: "Hi" },
+    ];
+    const before = [
+      { id: "transcript-0-user", role: "user", content: "Hi" },
+      { id: "transcript-1-assistant", role: "assistant", content: "Hello" },
+    ];
+    // An earlier "Hi" does not count as the new one.
+    expect(mergeTranscript(before, local).map((m) => m.id)).toEqual([
+      "transcript-0-user",
+      "transcript-1-assistant",
+      "local-1",
+    ]);
+    const after = [...before, { id: "transcript-2-user", role: "user", content: "Hi" }];
+    expect(mergeTranscript(after, local).map((m) => m.id)).toEqual([
+      "transcript-0-user",
+      "transcript-1-assistant",
+      "transcript-2-user",
+    ]);
+  });
+
+  it("matches a message with attachments by what was typed", () => {
+    const local: TranscriptMessage[] = [
+      { id: "local-1", role: "user", content: "See this\n\nAttached: plan.pdf", sent_text: "See this" },
+    ];
+    const server = [{ id: "transcript-0-user", role: "user", content: "See this" }];
+    expect(mergeTranscript(server, local)).toEqual(server);
+  });
+});
 
 describe("conversation list wording", () => {
   it("names a conversation by its title or first message, never its id", () => {

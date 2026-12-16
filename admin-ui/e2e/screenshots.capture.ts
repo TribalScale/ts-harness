@@ -10,7 +10,14 @@
  *   SHOTS_FULL    "1" for full-page captures instead of the viewport
  *   SHOTS_FIXTURES "review" adds one Inbox item of each main kind, a busier Live → Now and a program
  *                 board with tickets (e2e/fixtures.review.ts); the default is the e2e fixtures alone
+ *   SHOTS_AUTH    signs the console out against a mock SSO (OIDC) config with the developer token
+ *                 fallback, so "#/login" shows the sign-in page: "sso" (ready), "sso-loading" (the
+ *                 sign-in options never load) or "sso-error" (the code exchange fails)
+ *   SHOTS_CHAT    "thinking" never answers a sent chat message, so the thinking row stays up;
+ *                 "program-starting" reports the conversation's program as pending
  *
+ * A click starting with ">" types the rest into the chat's Message box and presses Enter
+ * ("chat-thinking=#/chat|>Show blocked work").
  * A route can carry a name and clicks: "story=#/live|Show steps for DEMO-14|Details" opens #/live,
  * clicks the button (or link) named "Show steps for DEMO-14", then "Details", and saves
  * story-<state>-<project>.png. A click starting with "~" is a regular expression ("~^DEMO-14"); one
@@ -46,6 +53,48 @@ const stateSetting = process.env.SHOTS_STATE || "loaded";
 const states = stateSetting === "both" ? ["loaded", "loading"] : [stateSetting];
 const fullPage = process.env.SHOTS_FULL === "1";
 const reviewFixtures = process.env.SHOTS_FIXTURES === "review";
+const authSetting = process.env.SHOTS_AUTH || "";
+const chatSetting = process.env.SHOTS_CHAT || "";
+
+const MOCK_IDP = "https://idp.example.test";
+
+/** Signed out against a mock SSO config (neutral, no real identity provider is contacted). */
+async function signedOutWithSso(page: Page, mode: string) {
+  const config = {
+    mode: "oidc",
+    authenticated: false,
+    client_id: "console",
+    authorization_endpoint: `${MOCK_IDP}/authorize`,
+    token_endpoint: `${MOCK_IDP}/token`,
+    scopes: ["openid"],
+    allow_static_fallback: true,
+  };
+  let configCalls = 0;
+  await page.route("**/admin/auth/config", (route) => {
+    configCalls += 1;
+    // The app's boot check answers; the sign-in page's own load hangs in "sso-loading".
+    if (mode === "sso-loading" && configCalls > 1) return new Promise<void>(() => {});
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(config) });
+  });
+  await page.route(`${MOCK_IDP}/**`, (route) =>
+    route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "invalid_grant" }) }),
+  );
+  if (mode === "sso-error") {
+    // Back from the identity provider with a code whose exchange fails.
+    await page.addInitScript(() => sessionStorage.setItem("ec_pkce_verifier", "review-verifier"));
+  }
+}
+
+async function chatScenario(page: Page, mode: string) {
+  if (mode === "thinking") {
+    await page.route("**/session/message", () => new Promise<void>(() => {}));
+  }
+  if (mode === "program-starting") {
+    await page.route("**/admin/programs/*/status", (route) =>
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({ status: "pending" }) }),
+    );
+  }
+}
 
 type Shot = { name: string; route: string; clicks: string[] };
 
@@ -96,12 +145,22 @@ for (const entry of routes) {
       await mockApi(page);
       if (reviewFixtures) await addReviewFixtures(page);
       if (state === "loading") await holdDataCalls(page);
+      if (authSetting) await signedOutWithSso(page, authSetting);
+      if (chatSetting) await chatScenario(page, chatSetting);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/${route}`);
+      await page.goto(authSetting === "sso-error" ? `/?code=review-code${route}` : `/${route}`);
       await page.waitForLoadState("domcontentloaded");
       // Let the shell sign in and the page render (or settle into its loading state).
       await page.waitForTimeout(state === "loading" ? 800 : 1200);
       for (const name of shot.clicks) {
+        if (name.startsWith(">")) {
+          // ">text": type a chat message and send it with Enter.
+          const box = page.getByRole("textbox", { name: "Message", exact: true });
+          await box.fill(name.slice(1));
+          await box.press("Enter");
+          await page.waitForTimeout(600);
+          continue;
+        }
         if (name.startsWith("@")) {
           // "@text": scroll that text into view instead of clicking.
           await page.getByText(name.slice(1), { exact: true }).first().scrollIntoViewIfNeeded().catch(() => undefined);

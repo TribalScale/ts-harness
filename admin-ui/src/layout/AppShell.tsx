@@ -4,6 +4,7 @@ import type { InboxItem } from "../api/types";
 import { clearSession, getRoles } from "../auth/session";
 import { groupItems } from "../inbox/inboxModel";
 import { inboxCountKnown, publishInboxCount, useInboxCount } from "./inboxCount";
+import { BrandMark } from "./BrandMark";
 import { useMediaQuery } from "./useMediaQuery";
 
 export type NavKey = "inbox" | "live" | "chat" | "programs" | "workflows" | "memory" | "system";
@@ -224,9 +225,7 @@ export function AppShell({
 
   const brand = (
     <div className="app-brand">
-      <span className="brand-mark" aria-hidden="true">
-        TS
-      </span>
+      <BrandMark />
       {showLabels && <span className="brand-name">TS Harness</span>}
     </div>
   );

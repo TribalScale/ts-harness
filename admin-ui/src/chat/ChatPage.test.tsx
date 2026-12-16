@@ -139,7 +139,7 @@ it("shows working while a program status still means work is in progress", async
   renderPage(
     <ChatPage sessionId="session-1" onSelectSession={() => undefined} />,
   );
-  expect(await screen.findByText("Working")).toBeInTheDocument();
+  expect(await screen.findByText("Starting a program…", { selector: "[data-thinking-label]" })).toBeInTheDocument();
 });
 
 it("stays quiet when the program is waiting or finished", async () => {
@@ -165,7 +165,7 @@ it("stays quiet when the program is waiting or finished", async () => {
       fetchMock.mock.calls.some((call) => String(call[0]).includes("/status")),
     ).toBe(true),
   );
-  expect(screen.queryByText("Working")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Thinking…|Starting a program…/)).not.toBeInTheDocument();
 });
 
 it("shows an intentional start state", async () => {

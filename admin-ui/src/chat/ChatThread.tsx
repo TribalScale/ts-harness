@@ -26,9 +26,15 @@ import { Button } from "../components/Button";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { LoadingState } from "../components/LoadingState";
 import { PageState } from "../components/PageState";
-import { transcriptEntries, type TranscriptMessage } from "./chatModel";
+import {
+  currentStepWords,
+  mergeTranscript,
+  TRANSCRIPT_ID_PREFIX,
+  transcriptEntries,
+  type TranscriptMessage,
+} from "./chatModel";
 import { TranscriptView } from "./TranscriptView";
-import { isWorkingActivity } from "./working";
+import { isWorkingActivity, thinkingWords } from "./working";
 
 /** A transcript row (tool calls and results included) or a message sent from this page. */
 type DisplayMessage = TranscriptMessage;
@@ -349,6 +355,7 @@ function ConsoleComposer({
           variant="primary"
           type="button"
           busy={busy}
+          busyLabel="Sending…"
           disabled={uploading}
           onClick={submit}
         >
@@ -479,10 +486,12 @@ export function ChatThread({
       if (!Array.isArray(data.messages)) return;
       const rows: DisplayMessage[] = data.messages.map((message, index) => ({
         ...message,
-        id: `transcript-${index}-${message.role || "note"}`,
+        id: `${TRANSCRIPT_ID_PREFIX}${index}-${message.role || "note"}`,
       }));
       if (!transcriptEntries(rows).length && preserveLocal) return;
-      setMessages(rows);
+      // A reload while a message is on its way (or after one failed) keeps it until the server
+      // has it, without showing it twice once it does.
+      setMessages((prev) => (preserveLocal ? mergeTranscript(rows, prev) : rows));
     } catch (e: any) {
       if (activeSession.current !== id) return;
       onError(String(e.message || e));
@@ -634,6 +643,7 @@ export function ChatThread({
       id: nextMessageId(),
       role: "user",
       content: display,
+      sent_text: text,
     };
     setMessages((prev) => [...dropTrailingFailure(prev, display), userMessage]);
     try {
@@ -735,6 +745,11 @@ export function ChatThread({
           <TranscriptView
             entries={entries}
             working={busy || isWorkingActivity(activity)}
+            workingWords={thinkingWords({
+              sending: busy,
+              step: busy ? currentStepWords(messages) : "",
+              activity,
+            })}
           />
         </div>
         <ConsoleComposer

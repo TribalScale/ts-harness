@@ -357,8 +357,7 @@ a:not(.astryx-button) {
 }
 
 .panel-pad h2,
-.split-detail h2,
-.login h1 {
+.split-detail h2 {
   margin-top: 0;
 }
 
@@ -1294,29 +1293,6 @@ a:not(.astryx-button) {
   background: var(--bg);
 }
 
-.chat-working {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding: 4px 2px 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-@keyframes chat-working {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-    transform: translateY(0);
-  }
-  40% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
-
 .react-flow {
   background: var(--bg);
   color: var(--text);
@@ -1558,28 +1534,6 @@ a:not(.astryx-button) {
   border: 0;
   color: var(--text);
   padding: 8px 10px;
-}
-
-.login {
-  width: min(420px, calc(100% - 32px));
-  margin: 10vh auto;
-  padding: 24px;
-  background: var(--color-background-card, var(--surface));
-  border: 1px solid var(--color-border, var(--border));
-  border-radius: 12px;
-  box-shadow: 0 18px 40px rgb(16 24 40 / 10%);
-  color: var(--color-text-primary, var(--text));
-}
-
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.login-form button {
-  align-self: flex-start;
 }
 
 .error:not([class*="astryx-"]) {

@@ -58,62 +58,75 @@ export interface TranscriptMessage extends ChatMessage {
   failed?: boolean;
   tool_calls?: unknown;
   tool_call_id?: string;
+  /** What was typed, for a message sent from this page whose bubble also lists attached files. */
+  sent_text?: string;
 }
 
-/** What each tool did, in words. Anything not listed reads "Used <tool name in words>". */
-const TOOL_WORDS: Record<string, string> = {
-  recall_memory: "Looked in memory",
-  remember_memory: "Saved a note to memory",
-  read_file: "Read a file",
-  read_pr_file: "Read a file in a pull request",
-  write_file: "Edited a file",
-  patch_file: "Edited a file",
-  search_files: "Searched files",
-  exec: "Ran a command",
-  background_logs: "Read command output",
-  session_status: "Checked this conversation",
-  sessions_list: "Listed conversations",
-  sessions_history: "Read a past conversation",
-  search_sessions: "Searched past conversations",
-  propose_knowledge_note: "Suggested a lesson",
-  propose_delegate_task: "Offered to hand work to another agent",
-  delegate_task: "Handed work to another agent",
-  read_skill_reference: "Read a skill guide",
-  skill_doctor: "Checked a skill",
-  propose_start_workflow: "Offered to start a workflow",
-  start_workflow: "Started a workflow",
-  workflow_status: "Checked a workflow",
-  workflow_update: "Updated a workflow",
-  propose_bridge_workflow: "Offered to connect a workflow",
-  bridge_workflow: "Connected a workflow",
-  propose_continue_delivery: "Offered to continue delivery",
-  continue_delivery: "Continued delivery",
-  propose_start_program: "Offered to start a program",
-  start_program: "Started a program",
-  program_status: "Checked a program",
-  propose_set_program_project: "Offered to set a program's project",
-  set_program_project: "Set a program's project",
-  propose_link_program: "Offered to link a program",
-  link_program: "Linked a program",
-  unlink_program: "Unlinked a program",
-  set_program_autoshare: "Changed program sharing",
-  propose_advance_program: "Offered to move a program on",
-  advance_program: "Moved a program to its next phase",
-  workflow_approve: "Approved a step",
-  workflow_reject: "Rejected a step",
-  workflow_reject_with_feedback: "Sent a step back with feedback",
-  cancel_workflow: "Cancelled a workflow",
-  resume_external_event: "Resumed a waiting step",
-  channel_send: "Sent a message",
-  propose_skill: "Suggested a skill",
-  run_coding_backend: "Started a coding run",
+/**
+ * What each tool did, and is doing, in words: the activity lines use the first, the thinking row
+ * the second. Anything not listed reads "Used <tool name in words>" / "Using <tool name in words>".
+ */
+const TOOL_WORDS: Record<string, readonly [done: string, doing: string]> = {
+  recall_memory: ["Looked in memory", "Searching memory"],
+  remember_memory: ["Saved a note to memory", "Saving a note to memory"],
+  read_file: ["Read a file", "Reading a file"],
+  read_pr_file: ["Read a file in a pull request", "Reading a file in a pull request"],
+  write_file: ["Edited a file", "Editing a file"],
+  patch_file: ["Edited a file", "Editing a file"],
+  search_files: ["Searched files", "Searching files"],
+  exec: ["Ran a command", "Running a command"],
+  background_logs: ["Read command output", "Reading command output"],
+  session_status: ["Checked this conversation", "Checking this conversation"],
+  sessions_list: ["Listed conversations", "Listing conversations"],
+  sessions_history: ["Read a past conversation", "Reading a past conversation"],
+  search_sessions: ["Searched past conversations", "Searching past conversations"],
+  propose_knowledge_note: ["Suggested a lesson", "Suggesting a lesson"],
+  propose_delegate_task: ["Offered to hand work to another agent", "Offering to hand work to another agent"],
+  delegate_task: ["Handed work to another agent", "Handing work to another agent"],
+  read_skill_reference: ["Read a skill guide", "Reading a skill guide"],
+  skill_doctor: ["Checked a skill", "Checking a skill"],
+  propose_start_workflow: ["Offered to start a workflow", "Offering to start a workflow"],
+  start_workflow: ["Started a workflow", "Starting a workflow"],
+  workflow_status: ["Checked a workflow", "Checking a workflow"],
+  workflow_update: ["Updated a workflow", "Updating a workflow"],
+  propose_bridge_workflow: ["Offered to connect a workflow", "Offering to connect a workflow"],
+  bridge_workflow: ["Connected a workflow", "Connecting a workflow"],
+  propose_continue_delivery: ["Offered to continue delivery", "Offering to continue delivery"],
+  continue_delivery: ["Continued delivery", "Continuing delivery"],
+  propose_start_program: ["Offered to start a program", "Offering to start a program"],
+  start_program: ["Started a program", "Starting a program"],
+  program_status: ["Checked a program", "Checking a program"],
+  propose_set_program_project: ["Offered to set a program's project", "Offering to set a program's project"],
+  set_program_project: ["Set a program's project", "Setting a program's project"],
+  propose_link_program: ["Offered to link a program", "Offering to link a program"],
+  link_program: ["Linked a program", "Linking a program"],
+  unlink_program: ["Unlinked a program", "Unlinking a program"],
+  set_program_autoshare: ["Changed program sharing", "Changing program sharing"],
+  propose_advance_program: ["Offered to move a program on", "Offering to move a program on"],
+  advance_program: ["Moved a program to its next phase", "Moving a program to its next phase"],
+  workflow_approve: ["Approved a step", "Approving a step"],
+  workflow_reject: ["Rejected a step", "Rejecting a step"],
+  workflow_reject_with_feedback: ["Sent a step back with feedback", "Sending a step back with feedback"],
+  cancel_workflow: ["Cancelled a workflow", "Cancelling a workflow"],
+  resume_external_event: ["Resumed a waiting step", "Resuming a waiting step"],
+  channel_send: ["Sent a message", "Sending a message"],
+  propose_skill: ["Suggested a skill", "Suggesting a skill"],
+  run_coding_backend: ["Started a coding run", "Starting a coding run"],
 };
 
 export function toolWords(name: string): string {
   const id = String(name || "").trim();
   if (!id) return "Used a tool";
-  if (TOOL_WORDS[id]) return TOOL_WORDS[id];
+  if (TOOL_WORDS[id]) return TOOL_WORDS[id][0];
   return `Used ${id.replace(/[-_.]+/g, " ")}`;
+}
+
+/** The same words while the tool runs: "Searching memory", "Starting a program". */
+export function toolDoingWords(name: string): string {
+  const id = String(name || "").trim();
+  if (!id) return "Using a tool";
+  if (TOOL_WORDS[id]) return TOOL_WORDS[id][1];
+  return `Using ${id.replace(/[-_.]+/g, " ")}`;
 }
 
 function parseObject(value: unknown): Record<string, unknown> | null {
@@ -248,6 +261,64 @@ export function transcriptEntries(messages: TranscriptMessage[]): TranscriptEntr
     else entries.push({ kind: "activity", id: `${message.id}-activity`, items });
   }
   return entries;
+}
+
+// ---- While the assistant works ----
+
+/**
+ * The step the assistant is on in the current turn, in words ("Searching memory · “billing”"),
+ * from the last tool call after your latest message; "" when it has not used a tool yet.
+ */
+export function currentStepWords(messages: TranscriptMessage[]): string {
+  let lastUser = -1;
+  messages.forEach((message, index) => {
+    if (message.role === "user") lastUser = index;
+  });
+  for (let index = messages.length - 1; index > lastUser; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "assistant") continue;
+    const calls = toolCallsOf(message);
+    if (!calls.length) continue;
+    const call = calls[calls.length - 1];
+    const detail = detailOf(call.args, ticketOf(call.args));
+    const words = toolDoingWords(call.name);
+    return detail ? `${words} · ${detail}` : words;
+  }
+  return "";
+}
+
+/** Ids the thread gives rows loaded from the server; anything else was added on this page. */
+export const TRANSCRIPT_ID_PREFIX = "transcript-";
+
+function isServerRow(message: TranscriptMessage): boolean {
+  return message.id.startsWith(TRANSCRIPT_ID_PREFIX);
+}
+
+/**
+ * The reloaded transcript with what this page added since its last load (the message you just
+ * sent, the reply the send returned, a failed message) kept at the end until the server has
+ * them. A local row counts as saved once a server row with the same role and text appears at or
+ * after the position it was added at, so an earlier identical message never hides a new one and
+ * nothing shows twice.
+ */
+export function mergeTranscript(server: TranscriptMessage[], local: TranscriptMessage[]): TranscriptMessage[] {
+  const used = new Set<number>();
+  const kept: TranscriptMessage[] = [];
+  let serverRowsBefore = 0;
+  for (const message of local) {
+    if (isServerRow(message)) {
+      serverRowsBefore += 1;
+      continue;
+    }
+    const texts = new Set([messageText(message).trim(), String(message.sent_text || "").trim()].filter(Boolean));
+    const match = server.findIndex(
+      (row, index) =>
+        index >= serverRowsBefore && !used.has(index) && row.role === message.role && texts.has(messageText(row).trim()),
+    );
+    if (match >= 0) used.add(match);
+    else kept.push(message);
+  }
+  return kept.length ? [...server, ...kept] : server;
 }
 
 /** One line for a collapsed run of activity: "Checked a program and 2 more steps". */
