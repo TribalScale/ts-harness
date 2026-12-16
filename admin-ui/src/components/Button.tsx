@@ -17,6 +17,8 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   icon?: React.ReactNode;
   isIconOnly?: boolean;
   busy?: boolean;
+  /** What the button says while busy (default "Working…"), e.g. "Sending…" or "Signing in…". */
+  busyLabel?: string;
 }
 
 function textContent(children: React.ReactNode): string {
@@ -31,8 +33,19 @@ function textContent(children: React.ReactNode): string {
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(props, ref) {
-  const { variant = "secondary", size, icon, isIconOnly, busy = false, children, disabled, type, ...rest } = props;
-  const text = busy ? "Working…" : textContent(children).trim();
+  const {
+    variant = "secondary",
+    size,
+    icon,
+    isIconOnly,
+    busy = false,
+    busyLabel = "Working…",
+    children,
+    disabled,
+    type,
+    ...rest
+  } = props;
+  const text = busy ? busyLabel : textContent(children).trim();
   const label = text || (typeof rest["aria-label"] === "string" ? rest["aria-label"] : "Action");
   const stringChild = typeof children === "string" || typeof children === "number";
   return (

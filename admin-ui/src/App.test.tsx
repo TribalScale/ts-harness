@@ -262,7 +262,9 @@ it("shows the login page when the boot auth check is unauthorized", async () => 
     return jsonResponse({});
   });
   render(<App />);
-  expect(await screen.findByText(/Sign in to the operator console/)).toBeInTheDocument();
+  // The sign-in page itself (not the Connecting card before it): its config call fails, with Retry.
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+  expect(screen.getByText(/Sign in to follow and approve your team's work/)).toBeInTheDocument();
 });
 
 it("opens Program definitions by default from Workflows navigation", async () => {
@@ -405,8 +407,8 @@ it("opens the inbox after static sign-in from the login hash", async () => {
 
   render(<App />);
 
-  expect(await screen.findByText(/Sign in to the operator console/)).toBeInTheDocument();
   const tokenField = await screen.findByPlaceholderText("GATEWAY_TOKEN");
+  expect(screen.getByText(/Sign in to follow and approve your team's work/)).toBeInTheDocument();
   expect(tokenField).toHaveAttribute("type", "password");
   await userEvent.type(tokenField, "dev-token");
   await userEvent.click(screen.getByRole("button", { name: "Enter console" }));

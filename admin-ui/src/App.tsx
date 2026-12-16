@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxType } from "./api/types";
 import { ApiError, apiFetch } from "./api/client";
 import type { AuthConfig } from "./api/types";
+import { AuthLayout } from "./auth/AuthLayout";
 import { LoginPage } from "./auth/LoginPage";
+import { LoadingState } from "./components/LoadingState";
 import { setPermissions, setRoles, takeLegacyToken } from "./auth/session";
 import { setUnauthorizedHandler } from "./api/client";
 import { ChatPage } from "./chat/ChatPage";
@@ -432,22 +434,20 @@ export default function App() {
 
   if (!authed && authCheck === "checking") {
     return (
-      <div className="login">
-        <h1>TS Harness</h1>
-        <p className="muted">Connecting…</p>
-      </div>
+      <AuthLayout>
+        <LoadingState label="Connecting…" />
+      </AuthLayout>
     );
   }
 
   if (!authed && authCheck === "unreachable") {
     return (
-      <div className="login">
-        <h1>TS Harness</h1>
+      <AuthLayout>
         <ErrorBanner
           message="The console API is not responding. You are still signed in."
           onRetry={() => setAuthAttempt((value) => value + 1)}
         />
-      </div>
+      </AuthLayout>
     );
   }
 
