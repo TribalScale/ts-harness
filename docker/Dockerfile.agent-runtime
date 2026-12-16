@@ -4,6 +4,8 @@ FROM golang:1.27.5-bookworm AS go-tools
 # toolchain and patched modules, so the image does not ship the stale stdlib and
 # dependency versions baked into upstream release binaries.
 # Bump a tool's version together with the commit its tag points to.
+# golang.org/x/net v0.64.0 (CVE-2026-97044) needs crypto v0.60.0, sys v0.50.0 and text v0.44.0;
+# the x/ modules move together so a later pin never pulls x/net back down.
 # klauspost/compress is raised to v1.20.2 (CVE-2026-116591) in every tool that uses it:
 # it is in GO_X_MODULES, which only upgrades a module a tool already requires.
 # gitleaks 8.30.1 pins an older release, so its build also asks for v1.20.2 explicitly.
@@ -13,7 +15,7 @@ ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_COMMIT=83d9cd684c87d95d656c1458ef04895a7f1cbd8e
 ARG OSV_SCANNER_VERSION=2.7.0
 ARG OSV_SCANNER_COMMIT=bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
-ARG GO_X_MODULES="golang.org/x/net@v0.62.0 golang.org/x/crypto@v0.58.0 golang.org/x/text@v0.43.0 golang.org/x/sys@v0.49.0 github.com/klauspost/compress@v1.20.2"
+ARG GO_X_MODULES="golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 golang.org/x/text@v0.44.0 golang.org/x/sys@v0.50.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-trimpath
 
 RUN set -eu; \
