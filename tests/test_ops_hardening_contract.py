@@ -256,8 +256,16 @@ class OpsHardeningContractTests(unittest.TestCase):
                 self.assertIn('test "$(git -C "/src/$4" rev-parse HEAD)" = "$3"', text)
                 self.assertIn("COPY --from=go-tools /out/gh /out/gitleaks /out/osv-scanner", text)
                 self.assertIn("uv tool install --constraints /tmp/constraints.txt pip-audit", text)
-                # gitleaks 8.30.1 only. A shared patch would downgrade gh and osv-scanner.
-                self.assertIn("go get github.com/klauspost/compress@v1.18.7", text)
+                # klauspost/compress v1.20.2 (CVE-2026-116591): for every tool that requires it,
+                # and explicitly for gitleaks, which pins an older release.
+                self.assertRegex(text, r'ARG GO_X_MODULES="[^"]*github.com/klauspost/compress@v1\.20\.2')
+                self.assertIn("go get github.com/klauspost/compress@v1.20.2", text)
+                self.assertIn("FROM golang:1.27.5-bookworm AS go-tools", text)
+
+    def test_agent_runtime_upgrades_base_image_packages_with_security_fixes(self):
+        text = (REPO_ROOT / "docker" / "Dockerfile.agent-runtime").read_text()
+        for package in ("libssl3t64", "openssl", "zlib1g", "libzstd1", "login.defs", "passwd"):
+            self.assertRegex(text, rf"\n\s+{package} \\\n")
 
     def test_agent_runtime_ships_pinned_test_toolchains(self):
         text = (REPO_ROOT / "docker" / "Dockerfile.agent-runtime").read_text()
