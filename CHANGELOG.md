@@ -7,6 +7,9 @@ All notable changes to TS Harness are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Agent-runtime image: Go 1.27.5 (stdlib CVE-2026-97044), `klauspost/compress` v1.20.2 in gh, gitleaks and osv-scanner (CVE-2026-116591), and trixie-security `login.defs`/`passwd` (CVE-2026-150246). The image scan had started failing on every PR once these were published.
+
 First public release.
 
 ### Added
